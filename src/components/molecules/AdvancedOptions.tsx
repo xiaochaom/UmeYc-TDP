@@ -4,7 +4,6 @@ import {
   AdvancedOption,
   getAdvancedOptionsInfoSelector,
   RangedAdvancedOption,
-  supportsCustomAcPowerSelector,
   updateAdvancedOption,
 } from "../../redux-modules/settingsSlice";
 import { get } from "lodash";
@@ -18,7 +17,6 @@ import {
 } from "../atoms/DeckyFrontendLib";
 import { useIsDesktop } from "../../hooks/desktopHooks";
 import {
-  AdvancedOptionsEnum,
   AdvancedOptionsType,
   DesktopAdvancedOptions,
 } from "../../backend/utils";
@@ -97,9 +95,6 @@ const AdvancedOptions = () => {
   const { advancedState, advancedOptions } = useSelector(
     getAdvancedOptionsInfoSelector,
   );
-  const supportsCustomAcPowerManagement = useSelector(
-    supportsCustomAcPowerSelector,
-  );
 
   if (advancedOptions.length === 0) {
     return null;
@@ -118,13 +113,6 @@ const AdvancedOptions = () => {
 
             if (isDesktop) {
               if (!DesktopAdvancedOptions.includes(statePath)) {
-                return null;
-              }
-              if (
-                statePath === AdvancedOptionsEnum.AC_POWER_PROFILES &&
-                !supportsCustomAcPowerManagement
-              ) {
-                // only enable AC TDP profiles on Desktop if custom AC is supported
                 return null;
               }
             }

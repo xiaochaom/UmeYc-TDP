@@ -51,7 +51,7 @@ def get_cpu_model():
               decky_plugin.logger.error("No CPU model found")
     except Exception as e:
       decky_plugin.logger.error(f'{__name__} error while trying to read cpu model')
-  return CPU_MODEL
+  return CPU_MODEL or ''
 
 def get_cpu_manufacturer():
   global CPU_VENDOR

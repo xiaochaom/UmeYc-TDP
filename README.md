@@ -1,309 +1,78 @@
-# SimpleDeckyTDP
+# UmeYc-TDP
 
-[![](https://img.shields.io/github/downloads/aarron-lee/SimpleDeckyTDP/total.svg)](https://github.com/aarron-lee/SimpleDeckyTDP/releases)
+**简体中文** · [English](./README.en.md) · [下载](https://github.com/xiaochaom/UmeYc-TDP/releases) · [反馈问题](https://github.com/xiaochaom/UmeYc-TDP/issues)
 
-This is a Linux TDP Decky Plugin with support for AMD and experimental Intel support
+UmeYc-TDP 是面向 SteamOS 和其他 Linux 掌机的 Decky Loader 插件。你可以为每款游戏分别设置电池和插电时的功耗，也可以让插件根据游戏帧率自动调整 TDP，尽量用更低的功耗维持目标帧率。
 
-- [Features](#features)
-- [Compatibility](#compatibility)
-- [Requirements](#requirements)
-- [Installation](#install)
-  - [Prerequisites](#prerequisites)
-  - [Quick Install / Update](#quick-install--update)
-  - [SteamOS Installation](#steamos-installation)
-  - [Manual Install](#manual-install)
-- [Manual Build](#manual-build)
-- [Uninstall Instructions](#uninstall-instructions)
-- [Advanced Configuration](#advanced-configuration)
-  - [Desktop App](#desktop-app)
-  - [Custom Device Settings](#custom-device-settings)
-  - [CPU Boost Controls](#are-there-cpu-boost-controls)
-- [Troubleshooting](#troubleshooting)
-  - [Steam Deck Troubleshooting](#steam-deck-troubleshooting)
-  - [ROG Ally Troubleshooting](#rog-ally-troubleshooting)
-  - [Ryzenadj Troubleshooting](#ryzenadj-troubleshooting)
-- [Attribution](#attribution)
+**直接上游**为 Aarron Lee 的 SimpleDeckyTDP。本分支基于上游 v1.0.8 开发，沿用其设备适配和硬件控制功能，新增按供电状态切换的自动与手动功耗配置。[上游仓库](https://github.com/aarron-lee/SimpleDeckyTDP) · [基线提交 549fdd2](https://github.com/aarron-lee/SimpleDeckyTDP/commit/549fdd27fd00e8841ae699fdc5ba62e4099331ab)
 
-![plugin image](./img/recent.jpg)
+## 功耗模式
 
-## Features
+| 模式 | 电池 | 独立插电 | 调节方式 |
+| --- | --- | --- | --- |
+| 自动 | 5–35 W | 5–55 W | 根据实际帧率动态调整 TDP |
+| 手动 | 5–50 W | 5–120 W | 应用指定的固定 TDP |
 
-- per game TDP Profiles (and optional separate AC Power Profiles)
-  - custom TDP limits
-- Power Governor and Energy Performance Preference controls
-- GPU Controls
-  - GPU Controls are not available on Intel
-- SMT control
-- CPU Boost control\*
-  - note, AMD devices require a newer kernel for CPU boost controls
-  - CPU boost controls appear automatically if it's available
-- set TDP on AC Power events and suspend-resume events
-- TDP Polling - useful for devices that change TDP in the background
-- Desktop App - see [Desktop App Section](#desktop-app) for more details
-- Legion Go TDP via WMI calls (allows for TDP control with secure boot)
-- ROG Ally TDP via WMI calls (allows for TDP control with secure boot)
-- (For ROG Ally) Battery Charge Limit
-- etc
+实际可用范围受设备和固件限制。面板中的瓦数表示插件设置的 TDP，整机耗电还包括屏幕、内存等部件的功耗。
 
-## Compatibility
+- **全局与单游戏档案**。默认使用全局设置。启用单游戏档案后，可为当前游戏保存独立设置。每份档案分别保存自动和手动参数。
+- **电池与插电**。电池设置始终生效。两种模式都可以单独开启「启用独立插电功耗」，默认关闭。关闭时，插电沿用电池设置，包括自动模式的目标帧率和功耗范围。
+- **硬件控制**。根据设备和驱动支持情况，面板还提供 CPU 调频策略、能效偏好（EPP）、CPU Boost、SMT 和 GPU 频率控制。
 
-Tested on SteamOS, ChimeraOS, NobaraOS, SteamFork, and Bazzite.
+## 自动调度
 
-Other distros not tested. Intel support is experimental and still a work in progress.
+自动模式默认从 **25 W** 开始，目标为 **60 FPS**，可设为 **30–120 FPS**。目标帧率用于判断何时调整功耗。游戏或 Steam 中的限帧设置仍由你控制。
 
-Currently NOT compatible with Nvidia or other discrete GPU systems, this plugin is currently for APUs only
+插件通过 Gamescope 的 `gamescope_control` v6 或更高版本直接读取当前 Steam 游戏的帧时间。帧数据仅保存在内存中，每秒汇总一次并清空队列。调度器每收集到三个有效样本，就取帧率中位数来判断是否调整功耗。关闭性能监控层后，采样仍会继续。
 
-## Requirements
+- **帧率有余量时**，插件逐次尝试降低 1 W。若降功耗后帧率低于参考值的 97%，插件会恢复上一档，并等待 20 秒再试降。
+- **帧率低于目标时**，插件每次增加 1 W，每轮最多试探 3 W。若整轮提升不足 3% 且仍未接近目标，插件会退回原功耗，尝试以更低功耗维持实测帧率。游戏锁帧时，插件会逐渐延长重试间隔。
+- **连续 5 秒没有有效帧数据时**，插件会回到当前档案的起始功耗。可在「自动功耗状态」查看当前 TDP 和 Gamescope 帧率。
 
-### AMD
+手动模式的「TDP 轮询」用于定期重新应用固定功耗，适合会自行覆盖 TDP 的设备。自动模式的帧率采样间隔固定为 1 秒。
 
-This plugin builds + ships ryzenadj for TDP control, but will prioritize any pre-installed ryzenadj binary that can be located in your PATH. ChimeraOS, Bazzite Deck Edition, and NobaraOS Deck edition, should already have ryzenadj pre-installed.
+## 安装与更新
 
-Certain devices, such as the Steam Deck, Legion Go + S, ROG Ally, and Ally X, do not need ryzenadj for TDP control.
+1. 在掌机上安装 Decky Loader。使用其他功耗管理工具时，先停用它们的 TDP 控制，避免多个工具反复覆盖设置。[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)
+2. 从本项目的发布页下载 `UmeYc-TDP.zip`，在 Decky 的开发者设置中选择从 ZIP 文件安装。更新时同样选择新版 ZIP 包。[UmeYc-TDP Releases](https://github.com/xiaochaom/UmeYc-TDP/releases)
+3. 打开 Steam 快捷访问菜单，在 Decky 面板中选择 **UmeYc-TDP**。
 
-### Intel (experimental)
+手动安装时，将压缩包内的 `UmeYc-TDP` 目录放到 `~/homebrew/plugins/` 下。确认 `~/homebrew/plugins/UmeYc-TDP/plugin.json` 存在后，运行 `sudo systemctl restart plugin_loader.service`。
 
-Intel support was built for the `intel_pstate` scaling driver, and is still an experimental work in progress.
+仓库中的 `install.sh` 目前指向上游 SimpleDeckyTDP。安装本分支请使用上面的 ZIP 包，或按下文从源码构建。
 
-To check if your system is compatible, run the following in terminal:
+### 从 SimpleDeckyTDP 迁移
+
+1. 停用 SimpleDeckyTDP，备份 `~/homebrew/settings/SimpleDeckyTDP/settings.json` 和已有的 UmeYc-TDP 配置。
+2. 如需沿用旧档案，先运行 `sudo systemctl stop plugin_loader.service`。将旧文件复制到 `~/homebrew/settings/UmeYc-TDP/settings.json`，再运行 `sudo systemctl start plugin_loader.service`。复制会覆盖目标文件中的现有档案。
+3. 打开插件，核对全局和单游戏档案。插件会将已启用的旧版 `-ac-power` 档案中的 TDP 合并到对应游戏的手动插电设置，并将超过 50 W 的手动电池功耗调整为 50 W。
+
+## 兼容性与排查
+
+主要支持 AMD APU 掌机，Intel 支持处于实验阶段。部分设备使用厂商内核接口，其他 AMD 设备通过 RyzenAdj 写入 TDP。可用控制项取决于机型、内核和驱动。[设备适配说明](./py_modules/devices/README.md)
+
+- **自动模式一直显示等待帧数据**。确认游戏已在 Steam 游戏模式中运行，并检查 Gamescope 是否支持上述接口。缺少该接口时可使用手动模式。
+- **插电后功耗范围没变**。检查当前游戏使用的档案，以及当前模式下的独立插电开关。
+- **功耗设置被覆盖**。检查其他功耗工具和系统性能设置。查看最近的 Decky 日志可运行 `journalctl -u plugin_loader.service -b -n 100 --no-pager`。
+
+## 从源码构建
+
+在 Linux 构建环境中准备 Node.js、pnpm 10、`jq`、Python 3 和 Decky CLI。在仓库根目录运行以下命令，完整打包流程见[发布工作流](./.github/workflows/release.yml)。
 
 ```bash
-cat /sys/devices/system/cpu/cpufreq/policy*/scaling_driver
-```
-
-If the scaling is `intel_pstate`, then your device should be compatible
-
-# Install
-
-### Prerequisites
-
-Decky Loader must already be installed.
-
-### Quick Install / Update
-
-Run the following in terminal, then reboot. Note that this works both for installing or updating the plugin
-
-```
-curl -L https://github.com/aarron-lee/SimpleDeckyTDP/raw/main/install.sh | sh
-```
-
-### Install An Older Version
-
-Run the following in terminal, then reboot. Make sure to change the version number
-
-
-```bash
-# example: install v1.0.0
-curl -L https://github.com/aarron-lee/SimpleDeckyTDP/raw/main/install.sh | VERSION=v1.0.0 sh
-```
-
-### Manual Install
-
-Download the latest release from the [releases page](https://github.com/aarron-lee/SimpleDeckyTDP/releases)
-
-Unzip the zip file, and move the `SimpleDeckyTDP` folder to your `$HOME/homebrew/plugins` directory
-
-then run:
-
-```
-sudo systemctl restart plugin_loader.service
-```
-
-## Manual build
-
-Dependencies:
-
-- Node.js v16.14+ and pnpm installed
-- fully functional ryzenadj
-
-```bash
-git clone https://github.com/aarron-lee/SimpleDeckyTDP.git
-
-cd SimpleDeckyTDP
-
-# if pnpm not already installed
-npm install -g pnpm
-
+./scripts/build_i18n_json.sh
 pnpm install
-pnpm update @decky/ui --latest
 pnpm run build
+python3 -B -m unittest discover -s tests
+decky plugin build "$PWD"
 ```
 
-Afterwards, you can place the entire `SimpleDeckyTDP` folder in the `~/homebrew/plugins` directly, then restart your plugin service
+前端构建产物位于 `dist/`，完整插件包为 `out/UmeYc-TDP.zip`。
 
-```bash
-sudo systemctl restart plugin_loader.service
-```
+## 致谢与许可证
 
-### Uninstall Instructions
+供电状态判断参考了 PowerDeck，自动调度设计参考了 YeManCC。[PowerDeck](https://github.com/fewtarius/PowerDeck) · [YeManCC](https://github.com/DaVeZhouMK/YeManCC)
 
-In Desktop mode, run the following in terminal:
+感谢上游贡献者、参与 Intel 支持测试的 SteamFork 社区，以及以下项目提供的硬件控制与设备适配基础。[PowerControl](https://github.com/mengmeet/PowerControl) · [hhd-adjustor](https://github.com/hhd-dev/adjustor) · [hhd-hwinfo](https://github.com/hhd-dev/hwinfo) · [RyzenAdj](https://github.com/FlyGoat/RyzenAdj)
 
-```bash
-sudo rm -rf $HOME/homebrew/plugins/SimpleDeckyTDP
-sudo systemctl restart plugin_loader.service
-```
-
-## Advanced configuration
-
-### Desktop App
-
-(Experimental) [SimpleDeckyTDP-Desktop App](https://github.com/aarron-lee/SimpleDeckyTDP-Desktop) - Desktop port of SimpleDeckyTDP
-
-Intel support is still a work in progress for the Desktop app
-
-- Note: the Desktop app does not have full feature parity with the Decky Plugin. Certain features cannot be implemented yet, such as:
-  - per-game profiles
-  - AC Profiles (in the Desktop app, AC Profiles are only supported on select devices)
-  - etc
-
-The Desktop App also should not be used simultaneously with the SimpleDeckyTDP decky plugin, you should only use one or the other at any given time.
-
-This is because 2-way communication between the plugin and Desktop app is currently not possible.
-
-### Are there CPU boost controls?
-
-Note, CPU Boost should generally be disabled for the ROG Ally and Ally X, CPU boost is known to cause excessive power draw on the Ally and Ally X
-
-CPU Boost controls require a scaling-driver that supports CPU boost. Many distros, by default, use `amd-pstate-epp` as the scaling driver. You must be on a newer kernel for to get CPU Boost controls on `amd-pstate-epp`
-
-CPU boost controls will appear automatically if they're available
-
-If you previously changed to amd_pstate=passive for to get CPU boost controls on BazziteOS, you can revert it via the following:
-
-```
-rpm-ostree kargs --delete-if-present=amd_pstate=passive
-```
-
-## Troubleshooting
-
-### TDP Control is not working
-
-First try updating the plugin to the latest version.
-
-```
-# update script
-curl -L https://github.com/aarron-lee/SimpleDeckyTDP/raw/main/install.sh | sh
-```
-
-If this doesn't fix your issue, next try deleting your `$HOME/homebrew/settings/SimpleDeckyTDP/settings.json` file, and rebooting.
-
-If neither works, please create a github issue.
-
-### Buggy behavior after upgrading the plugin to a new version
-
-If you see buggy behavior after upgrading to a new version of the plugin, it might be due to some bad values in an older settings file.
-
-Try deleting the `$HOME/homebrew/settings/SimpleDeckyTDP/settings.json` file.
-
-Note that this will delete any of your saved TDP profiles, so you could optionally copy it somewhere else to keep it as a backup instead.
-
-### My eGPU is being affected by TDP settings
-
-The Steam GPU slider reportedly affects eGPUs, if you are using an eGPU you should disable Steam's GPU toggle.
-
-### Steam Deck troubleshooting
-
-Valve changed the scaling driver from `acpi-cpufreq` to `amd-pstate-epp` in SteamOS version 3.7.5.
-
-This change reportedly causes issues with EPP and CPU boost controls if you already had SDTDP installed. The solution is to fully reset the SDTDP settings via deleting the settings file.
-
-NOTE: this will reset any per-game profiles you have previously made.
-
-```bash
-# run this to remove the old settings.json
-rm $HOME/homebrew/settings/SimpleDeckyTDP/settings.json
-```
-
-### ROG Ally Troubleshooting
-
-The ROG ally has some known issues related to CPU Boost and SMT.
-
-- Suspend often gets borked if you disable SMT
-  - SDTDP ships a workaround for the SMT bug on the Ally and Ally X, where it will temporarily turn on SMT before suspend
-- CPU boost is reportedly misconfigured on the Ally and causes excessive power usage, disabling CPU boost is recommended
-
-#### Rog Ally Extreme Power Save (aka MCU Powersave)
-
-After enabling Extreme Powersave mode (aka MCU powersave), make sure you're on the latest MCU firmware (319 if original ROG Ally, 314 for the Ally X).
-
-If you encounter issues with suspend, or back buttons not working after suspend-resume, it is likely due to your MCU firmware not being up to date, or your distro shipping old Asus-linux kernel modules.
-
-### Legion Go Troubleshooting
-
-The Legion Go requires using Lenovo's built-in WMI methods for device stability.
-
-This use the Legion Go driver that adds TDP controls in the kernel.
-
-This should also work for the Legion Go S.
-
-### Ryzenadj troubleshooting
-
-Note, SimpleDeckyTDP now ships it's own bundled ryzenadj, but by default the plugin will try to use ryzenadj that is already on the system. if `which ryzenadj` in terminal outputs a value, that will be used by the plugin.
-
-The bundled ryzenadj can be found at `$HOME/homebrew/plugins/SimpleDeckyTDP/bin/ryzenadj`
-
-To test your ryzenadj, try the following:
-
-```
-$ sudo ryzenadj -a 14000 -b 14000 -c 14000
-```
-
-the command above sets 14W TDP. You should see the following if sucessful:
-
-```
-Sucessfully set stapm_limit to 14000
-Sucessfully set fast_limit to 14000
-Sucessfully set slow_limit to 14000
-```
-
-If you don't see the success messages, your ryzenadj is most likely not working or configured for your device.
-
-You can also test by running the following:
-
-```
-$ sudo ryzenadj -i
-```
-
-This should print out a table that looks something like the following:
-
-```
-CPU Family: Rembrandt
-SMU BIOS Interface Version: 18
-Version: v0.13.0
-PM Table Version: 450005
-|        Name         |   Value   |     Parameter      |
-|---------------------|-----------|--------------------|
-| STAPM LIMIT         |     8.000 | stapm-limit        |
-| STAPM VALUE         |     0.062 |                    |
-```
-
-If you see an error, you may need to set `iomem=relaxed` as a boot parameter for your kernel, or disable secure boot.
-
-Note that if you have SELinux + early lockdown enabled, ryzenadj will not work when trying to set TDP.
-
-For Bazzite users, you can enable `iomem=relaxed` via running the following:
-
-```bash
-# for Bazzite users
-rpm-ostree kargs --append-if-missing=iomem=relaxed
-```
-
-If you later want to remove the karg, run:
-
-```bash
-# for Bazzite users
-rpm-ostree kargs --delete-if-present="iomem=relaxed"
-```
-
-# Attribution
-
-Thanks to the following for making this plugin possible:
-
-- [PowerControl](https://github.com/mengmeet/PowerControl/)
-- [hhd-adjustor](https://github.com/hhd-dev/adjustor/)
-- [hhd-hwinfo](https://github.com/hhd-dev/hwinfo)
-- [decky loader](https://github.com/SteamDeckHomebrew/decky-loader/)
-- [ryzenadj](https://github.com/FlyGoat/RyzenAdj)
-
-As well as a big shoutout to SteamFork folks for troubleshooting and testing Intel support
+本项目采用 BSD 3-Clause 许可证，保留 Aarron Lee 和 Steam Deck Homebrew 的原始版权声明。[许可证全文](./LICENSE)

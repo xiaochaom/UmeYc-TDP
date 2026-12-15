@@ -25,10 +25,10 @@ const getOptions = (
 
   let notchIdx = 0;
 
-  powerGovernorOptions.forEach((option, idx) => {
+  powerGovernorOptions.forEach((option) => {
     if (PowerGovernorOptions[option]) {
-      idxToOption[idx] = option;
-      optionToIdx[option] = idx;
+      idxToOption[notchIdx] = option;
+      optionToIdx[option] = notchIdx;
 
       let label = PowerGovernorOptions[option] as string;
 
@@ -70,12 +70,14 @@ const PowerGovernorSlider: FC<{
 
   const handleSliderChange = (value: number) => {
     const powerGovernorOption = idxToOption[value];
+    if (!powerGovernorOption) return;
     return dispatch(
       updatePowerGovernor({ powerGovernor: powerGovernorOption, scalingDriver })
     );
   };
 
-  const sliderValue = optionToIdx[powerGovernor || "powersave"];
+  if (notchLabels.length === 0) return null;
+  const sliderValue = optionToIdx[powerGovernor || "powersave"] ?? 0;
 
   let label = t('CPU_GOVERNOR_LABEL', 'CPU Power Governor');
 

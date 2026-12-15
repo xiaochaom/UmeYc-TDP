@@ -28,8 +28,6 @@ export enum AdvancedOptionsEnum {
   ENABLE_AUTOMATIC_CPU_MANAGEMENT = "enableAutomaticEppManagement",
   MAX_TDP_ON_RESUME = "maxTdpOnResume",
   MAX_TDP_ON_GAME_PROFILE_CHANGE = "maxTdpOnGameProfileChange",
-  AC_POWER_PROFILES = "acPowerProfiles",
-  MAX_TDP_ON_AC_POWER = "maxTdpOnAcPower",
   FORCE_DISABLE_TDP_ON_RESUME = "forceDisableTdpOnResume",
   FORCE_DISABLE_SUSPEND_ACTIONS = "forceDisableSuspendActions",
   USE_PLATFORM_PROFILE = "platformProfile",
@@ -67,7 +65,6 @@ export const DesktopAdvancedOptions = [
   AdvancedOptionsEnum.ENABLE_POWER_CONTROL,
   AdvancedOptionsEnum.ENABLE_RYZENADJ_UNDERVOLT,
   AdvancedOptionsEnum.RYZENADJ_UNDERVOLT,
-  AdvancedOptionsEnum.AC_POWER_PROFILES,
   AdvancedOptionsEnum.FORCE_DISABLE_TDP_ON_RESUME,
   AdvancedOptionsEnum.FORCE_DISABLE_SUSPEND_ACTIONS,
   AdvancedOptionsEnum.ENABLE_BACKGROUND_POLLING,
@@ -157,21 +154,29 @@ export const logInfo = ({ info }: { info: unknown }) => {
 export const saveTdpProfiles = ({
   tdpProfiles,
   currentGameId,
+  runningAppId,
   advanced,
+  enableTdpProfiles,
 }: {
   tdpProfiles: Record<string, unknown>;
   currentGameId: string;
+  runningAppId: string;
   advanced: Record<string, unknown>;
+  enableTdpProfiles: boolean;
 }) => {
   if (IS_DESKTOP) {
     return call(ServerAPIMethods.SAVE_TDP, {
       tdpProfiles,
       currentGameId,
+      runningAppId,
       advanced,
+      enableTdpProfiles,
     });
   }
-  return call(ServerAPIMethods.SAVE_TDP, tdpProfiles, currentGameId, advanced);
+  return call(ServerAPIMethods.SAVE_TDP, tdpProfiles, currentGameId, advanced, enableTdpProfiles, runningAppId);
 };
+
+export const getAutoTdpStatus = callable<[], { watts: number | null; sampling: boolean; fps: number | null; appId: string }>("get_auto_tdp_status");
 
 export const getLatestVersionNum = callable(
   ServerAPIMethods.GET_LATEST_VERSION_NUM,

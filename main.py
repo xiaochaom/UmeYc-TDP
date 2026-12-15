@@ -1,13 +1,16 @@
 import ac_power
+import asyncio
+from contextlib import suppress
 import decky_plugin
 import plugin_update
 import time
+import os
+import re
 import plugin_timeout
 import advanced_options
 import power_utils
 import cpu_utils
-import os
-from plugin_settings import merge_tdp_profiles, get_saved_settings, get_tdp_profile, get_active_tdp_profile, per_game_profiles_enabled, set_setting as persist_setting
+from plugin_settings import bootstrap_profile, merge_tdp_profiles, get_saved_settings, get_tdp_profile, get_active_tdp_profile, set_setting as persist_setting
 from gpu_utils import get_gpu_frequency_range
 import plugin_utils
 import migrations
@@ -16,8 +19,20 @@ import device_utils
 from devices import lenovo
 import charge_limit
 import i18n
+from frame_telemetry import GamescopeTelemetry
+from tdp_scheduler import TdpScheduler
 
 class Plugin:
+  _current_game_id = 'default'
+  _running_app_id = 'default'
+  _power_monitor = None
+  _auto_task = None
+  _auto_key = None
+  _auto_scheduler = None
+  _auto_fps = None
+  _applied_watts = None
+  _last_tdp_attempt = 0
+  _suspended = False
 
   async def log_info(self, info):
     decky_plugin.logger.info(info)
@@ -56,12 +71,14 @@ class Plugin:
 
   async def get_settings(self):
     try:
+      migrations.migrate_ac_tdp_profiles()
+      migrations.normalize_manual_tdp_profiles()
       settings = get_saved_settings()
       try:
         with plugin_timeout.time_limit(5):
           settings['advancedOptions'] = advanced_options.get_advanced_options()
 
-          settings['supportsCustomAcPowerManagement'] = ac_power.supports_custom_ac_power_management()
+          settings['supportsCustomAcPowerManagement'] = ac_power.get_ac_power_status() is not None
           settings['cpuVendor'] = device_utils.get_cpu_manufacturer()
 
           if device_utils.is_intel():
@@ -95,16 +112,23 @@ class Plugin:
     try:
       if name == "advanced":
         advanced_options.handle_advanced_option_change(value)
-
-      return persist_setting(name, value)
+      result = persist_setting(name, value)
+      if name == 'advanced' and not self._suspended:
+        self._apply_profile_tdp(get_active_tdp_profile(self._current_game_id))
+      return result
     except Exception as e:
       decky_plugin.logger.error(f"error failed to set_setting {name}={value} {e}")
 
   async def set_values_for_game_id(self, gameId):
-    plugin_utils.set_values_for_game_id(gameId)
+    profile = get_tdp_profile(gameId)
+    if profile:
+      self._apply_profile_tdp(profile)
+      plugin_utils.set_values_for_tdp_profile(profile, set_tdp=False)
   
   async def persist_tdp(self, tdp, gameId):
-    plugin_utils.persist_tdp(tdp, gameId)
+    bootstrap_profile(gameId)
+    merge_tdp_profiles({gameId: {'tdp': tdp}})
+    await self.set_values_for_game_id(gameId)
 
   async def persist_gpu(self, minGpuFrequency, maxGpuFrequency, gameId):
     plugin_utils.persist_gpu(minGpuFrequency, maxGpuFrequency, gameId)
@@ -165,6 +189,8 @@ class Plugin:
 
   async def on_suspend(self):
     decky_plugin.logger.info(f'main#on_suspend started')
+    self._suspended = True
+    self._stop_auto()
     cpu_utils.set_smt(True)
     decky_plugin.logger.info(f'main#on_suspend complete')
 
@@ -173,6 +199,13 @@ class Plugin:
     if device_utils.is_legion_go():
       lenovo.invalidate_platform_profile_cache()
       lenovo.wait_for_wmi_ready(timeout_seconds=10)
+    self._suspended = False
+    self._applied_watts = None
+    self._stop_auto()
+    if not advanced_options.get_setting(advanced_options.DefaultSettings.FORCE_DISABLE_TDP_ON_RESUME.value):
+      profile = get_active_tdp_profile(self._current_game_id)
+      if profile.get('tdpMode') == 'auto':
+        self._apply_profile_tdp(profile)
     decky_plugin.logger.info(f'main#on_resume complete')
 
   async def persist_cpu_boost(self, cpuBoost, gameId):
@@ -183,37 +216,43 @@ class Plugin:
     }
     merge_tdp_profiles(tdp_profiles)
 
-    return plugin_utils.set_values_for_game_id(gameId)
+    return await self.set_values_for_game_id(gameId)
   
   async def get_latest_version_num(self):
     return plugin_update.get_latest_version()
 
   async def poll_tdp(self, currentGameId: str):
-    settings = get_saved_settings()
-    tdp_profile = get_tdp_profile('default')
-
-    if settings.get('enableTdpProfiles'):
-      tdp_profile = get_tdp_profile(currentGameId) or tdp_profile
-
+    if currentGameId != self._current_game_id and self._running_app_id != 'default':
+      return False
+    tdp_profile = get_active_tdp_profile(currentGameId)
     try:
       with plugin_timeout.time_limit(3):
-        plugin_utils.set_values_for_tdp_profile(tdp_profile)
+        self._apply_profile_tdp(tdp_profile, reapply=True)
+        plugin_utils.set_values_for_tdp_profile(tdp_profile, set_tdp=False)
     except Exception as e:
       decky_plugin.logger.error(f'main#poll_tdp file timeout {e}')
       return False
 
     return True      
 
-  async def save_tdp(self, tdpProfiles, currentGameId, advanced):
+  async def save_tdp(self, tdpProfiles, currentGameId, advanced, enableTdpProfiles=None, runningAppId=None):
     try:
-      merge_tdp_profiles(tdpProfiles)
-      persist_setting('advanced', advanced)
+      settings = {}
+      if isinstance(advanced, dict) and advanced:
+        settings['advanced'] = {**(get_saved_settings().get('advanced') or {}), **advanced}
+      if enableTdpProfiles is not None:
+        settings['enableTdpProfiles'] = enableTdpProfiles
+      merge_tdp_profiles(tdpProfiles, **settings)
 
+      self._current_game_id = currentGameId
+      app_id = runningAppId if runningAppId is not None else currentGameId
+      self._running_app_id = app_id if isinstance(app_id, str) and re.fullmatch(r'[0-9]{1,10}', app_id) else 'default'
       tdp_profile = get_active_tdp_profile(currentGameId)
 
       try:
         with plugin_timeout.time_limit(3):
-          plugin_utils.set_values_for_tdp_profile(tdp_profile)
+          self._apply_profile_tdp(tdp_profile)
+          plugin_utils.set_values_for_tdp_profile(tdp_profile, set_tdp=False)
       except Exception as e:
         decky_plugin.logger.error(f'main#save_tdp file timeout {e}')
 
@@ -224,7 +263,86 @@ class Plugin:
     settings = get_saved_settings()
     max_tdp = settings.get('maxTdp')
     if (max_tdp and max_tdp > 10):
-      cpu_utils.set_tdp(max_tdp)
+      profile = get_active_tdp_profile(self._current_game_id)
+      if profile.get('tdpMode') != 'auto' and not self._suspended:
+        watts = plugin_utils.get_profile_tdp({**profile, 'tdp': max_tdp, 'acTdp': max_tdp}, ac_power.get_ac_power_status())
+        self._write_tdp(watts)
+
+  def _stop_auto(self):
+    if self._auto_task is not None:
+      self._auto_task.cancel()
+    self._auto_task = None
+    self._auto_key = None
+    self._auto_scheduler = None
+    self._auto_fps = None
+
+  def _write_tdp(self, watts):
+    self._last_tdp_attempt = time.monotonic()
+    if plugin_utils.write_tdp(watts):
+      self._applied_watts = watts
+      return True
+    self._applied_watts = None
+    return False
+
+  def _apply_profile_tdp(self, profile, on_ac_power=None, reapply=False):
+    if self._suspended or not advanced_options.tdp_control_enabled():
+      self._stop_auto()
+      self._applied_watts = None
+      return
+    if on_ac_power is None:
+      on_ac_power = bool(ac_power.get_ac_power_status())
+    if profile.get('tdpMode') != 'auto':
+      self._stop_auto()
+      watts = plugin_utils.get_profile_tdp(profile, on_ac_power)
+    else:
+      settings = plugin_utils.get_auto_profile_settings(profile, on_ac_power)
+      key = (self._running_app_id, self._current_game_id, on_ac_power, settings)
+      if self._auto_key != key:
+        self._stop_auto()
+        self._auto_key = key
+        self._auto_scheduler = TdpScheduler(settings.start, settings.target, settings.minimum, settings.maximum)
+        if self._running_app_id != 'default':
+          self._auto_task = asyncio.create_task(self._run_auto(self._auto_scheduler, self._running_app_id, on_ac_power))
+      watts = self._auto_scheduler.watts
+    if watts != self._applied_watts or (reapply and self._auto_scheduler is None):
+      self._write_tdp(watts)
+
+  async def _run_auto(self, scheduler, app_id, on_ac_power):
+    try:
+      user_id = os.stat(decky_plugin.DECKY_USER_HOME).st_uid
+    except OSError as e:
+      decky_plugin.logger.error(f'main#auto_tdp telemetry: {e}')
+      return
+    telemetry = GamescopeTelemetry(user_id, app_id)
+    collector = asyncio.create_task(telemetry.collect())
+    try:
+      while True:
+        await asyncio.sleep(1)
+        now = time.monotonic()
+        sample = telemetry.sample(now)
+        self._auto_fps = round(sample.fps, 1) if sample else None
+        if self._applied_watts is None and now - self._last_tdp_attempt < 5:
+          continue
+        watts = scheduler.update(sample, now)
+        if watts != self._applied_watts:
+          current_power = bool(ac_power.get_ac_power_status())
+          if current_power != on_ac_power:
+            self._apply_profile_tdp(get_active_tdp_profile(self._current_game_id), current_power)
+            return
+          if self._write_tdp(watts):
+            scheduler.applied(watts, now)
+    finally:
+      collector.cancel()
+      with suppress(asyncio.CancelledError):
+        await collector
+
+  async def get_auto_tdp_status(self):
+    return {
+      'watts': self._applied_watts,
+      'sampling': self._auto_fps is not None,
+      'fps': self._auto_fps,
+      'appId': self._running_app_id,
+    }
 
   async def ota_update(self):
     # trigger ota update
@@ -250,32 +368,45 @@ class Plugin:
       decky_plugin.logger.error(e)
 
   async def supports_custom_ac_power_management(self):
-    return ac_power.supports_custom_ac_power_management()
+    return ac_power.get_ac_power_status() is not None
 
   async def get_ac_power_status(self):
-    ac_power_path = ac_power.custom_ac_power_management_path()
+    status = ac_power.get_ac_power_status()
+    return str(int(status)) if status is not None else None
 
-    if ac_power_path and os.path.exists(ac_power_path):
-      with open(ac_power_path, 'r') as file:
-        current_status = file.read().strip()
-        file.close()
-        return current_status
-    return None
+  async def _monitor_power_source(self):
+    previous_power = bool(ac_power.get_ac_power_status())
+    while True:
+      await asyncio.sleep(2)
+      try:
+        current_power = bool(ac_power.get_ac_power_status())
+        if current_power != previous_power:
+          profile = get_active_tdp_profile(self._current_game_id)
+          self._apply_profile_tdp(profile, current_power)
+          previous_power = current_power
+      except Exception as e:
+        decky_plugin.logger.error(f'main#monitor_power_source {e}')
 
   # Asyncio-compatible long-running code, executed in a task when the plugin is loaded
   async def _main(self):
-    decky_plugin.logger.info("SimpleDeckyTDP Starting")
+    decky_plugin.logger.info("UmeYc-TDP Starting")
     migrations.check_ryzenadj_coall_support()
     if charge_limit.supports_charge_limit():
       charge_limit.initialize_charge_limit()
+    self._power_monitor = asyncio.create_task(self._monitor_power_source())
 
   # Function called first during the unload process, utilize this to handle your plugin being removed
   async def _unload(self):
-    decky_plugin.logger.info("SimpleDeckyTDP Unloading")
-    pass
+    decky_plugin.logger.info("UmeYc-TDP Unloading")
+    self._stop_auto()
+    if self._power_monitor is not None:
+      self._power_monitor.cancel()
+      with suppress(asyncio.CancelledError):
+        await self._power_monitor
+      self._power_monitor = None
 
   async def _uninstall(self):
-    decky_plugin.logger.info("SimpleDeckyTDP Uninstalling")
+    decky_plugin.logger.info("UmeYc-TDP Uninstalling")
     pass
 
   # Migrations that should be performed before entering `_main()`.

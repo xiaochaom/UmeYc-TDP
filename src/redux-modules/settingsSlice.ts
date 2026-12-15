@@ -1,7 +1,10 @@
 import { createSlice } from "@reduxjs/toolkit";
 import type { PayloadAction } from "@reduxjs/toolkit";
-import { clone, get, merge, set } from "lodash";
+import { get, merge, set } from "lodash";
 import {
+  AC_TDP_MAX,
+  BATTERY_TDP_MAX,
+  MIN_PROFILE_TDP,
   DEFAULT_POLL_RATE,
   DEFAULT_POWER_CONTROLS,
   DEFAULT_START_TDP,
@@ -54,6 +57,18 @@ export interface TdpRangeState {
 
 export type TdpProfile = {
   tdp: number;
+  acTdp?: number;
+  acTdpEnabled?: boolean;
+  tdpMode?: "manual" | "auto";
+  autoTdp?: number;
+  autoMinTdp?: number;
+  autoMaxTdp?: number;
+  autoTargetFps?: number;
+  autoAcEnabled?: boolean;
+  autoAcTdp?: number;
+  autoAcMinTdp?: number;
+  autoAcMaxTdp?: number;
+  autoAcTargetFps?: number;
   cpuBoost: boolean;
   smt: boolean;
   minGpuFrequency?: number;
@@ -88,7 +103,6 @@ export interface SettingsState extends TdpRangeState, PollState, GpuState {
   pluginVersionNum: string;
   supportsCustomAcPowerManagement?: boolean;
   cpuVendor?: string;
-  isAcPower?: boolean;
   systemLanguage?: string;
 }
 
@@ -109,6 +123,7 @@ const initialState: SettingsState = {
   tdpProfiles: {
     default: {
       tdp: DEFAULT_START_TDP,
+      tdpMode: "auto",
       cpuBoost: false,
       smt: true,
       gpuMode: GpuModes.BALANCE,
@@ -126,24 +141,15 @@ export const settingsSlice = createSlice({
   name: "settings",
   initialState,
   reducers: {
-    setAcPower(state, action: PayloadAction<number>) {
-      const event = action.payload;
-      if (event === 2) {
-        state.isAcPower = true;
-      }
-      if (event === 1) {
-        state.isAcPower = false;
-      }
-    },
-    setReduxTdp: (state, action: PayloadAction<number>) => {
-      const tdp = action.payload;
-      const { currentGameId, enableTdpProfiles } = state;
-
-      if (enableTdpProfiles) {
-        set(state.tdpProfiles, `${currentGameId}.tdp`, tdp);
-      } else {
-        set(state.tdpProfiles, `default.tdp`, tdp);
-      }
+    updateProfileTdp: (
+      state,
+      action: PayloadAction<Partial<Pick<TdpProfile,
+        "tdp" | "acTdp" | "acTdpEnabled" | "tdpMode" | "autoTdp" | "autoMinTdp" | "autoMaxTdp" |
+        "autoTargetFps" | "autoAcEnabled" | "autoAcTdp" | "autoAcMinTdp" | "autoAcMaxTdp" | "autoAcTargetFps"
+      >>>,
+    ) => {
+      const id = state.enableTdpProfiles ? state.currentGameId : "default";
+      Object.assign(state.tdpProfiles[id], action.payload);
     },
     updateMinTdp: (state, action: PayloadAction<number>) => {
       state.minTdp = action.payload;
@@ -216,10 +222,14 @@ export const settingsSlice = createSlice({
         supportsCustomAcPowerManagement,
         cpuVendor,
         systemLanguage,
+        advanced,
       } = action.payload;
       state.initialLoad = false;
       state.cpuVendor = cpuVendor;
       state.systemLanguage = systemLanguage;
+      if (advanced) {
+        Object.assign(state.advanced, advanced);
+      }
       state.supportsCustomAcPowerManagement = supportsCustomAcPowerManagement;
       state.minTdp = action.payload.minTdp || MIN_TDP_RANGE;
       state.maxTdp = action.payload.maxTdp || DEFAULT_MAX_TDP_FALLBACK;
@@ -227,6 +237,10 @@ export const settingsSlice = createSlice({
       state.pollRate = action.payload.pollRate || DEFAULT_POLL_RATE;
       if (action.payload.tdpProfiles) {
         merge(state.tdpProfiles, action.payload.tdpProfiles);
+        const savedDefault = action.payload.tdpProfiles.default;
+        if (savedDefault && !savedDefault.tdpMode) {
+          state.tdpProfiles.default.tdpMode = "manual";
+        }
       }
       if (pluginVersionNum) {
         state.pluginVersionNum = pluginVersionNum;
@@ -343,60 +357,25 @@ export const settingsSlice = createSlice({
     },
     setEnableTdpProfiles: (state, action: PayloadAction<boolean>) => {
       state.enableTdpProfiles = action.payload;
+      if (state.enableTdpProfiles) {
+        state.tdpProfiles[state.currentGameId] ??= { ...state.tdpProfiles.default };
+      }
     },
     setCurrentGameInfo: (
       state,
       action: PayloadAction<{ id: string; displayName: string }>,
     ) => {
-      const { isAcPower, advanced } = state;
       const { id, displayName } = action.payload;
 
       state.previousGameId = state.currentGameId;
-      if (isAcPower && advanced[AdvancedOptionsEnum.AC_POWER_PROFILES]) {
-        const newId = `${id}-ac-power`;
-        state.currentGameId = newId;
-        state.gameDisplayNames[newId] = `(AC) ${displayName}`;
-
-        bootstrapTdpProfile(state, id, newId);
-      } else {
-        state.currentGameId = id;
-        state.gameDisplayNames[id] = displayName;
-        bootstrapTdpProfile(state, id);
+      state.currentGameId = id;
+      state.gameDisplayNames[id] = displayName;
+      if (state.enableTdpProfiles) {
+        state.tdpProfiles[id] ??= { ...state.tdpProfiles.default };
       }
     },
   },
 });
-
-function bootstrapTdpProfile(
-  state: SettingsState,
-  id: string,
-  acPowerId?: string,
-) {
-  if (acPowerId && !state.tdpProfiles[acPowerId]) {
-    const tdpProfile = getDefaultAcProfile(state, id);
-    state.tdpProfiles[acPowerId] = tdpProfile;
-    return;
-  }
-
-  // bootstrap initial TDP profile if it doesn't exist
-  if (!state.tdpProfiles[id]) {
-    const defaultTdpProfile = clone(state.tdpProfiles.default);
-    state.tdpProfiles[id] = defaultTdpProfile;
-  }
-}
-
-function getDefaultAcProfile(state: SettingsState, id: string) {
-  if (state.tdpProfiles[id]) {
-    // return already existing non-ac profile for game id
-    return clone(state.tdpProfiles[id]);
-  } else if (state.tdpProfiles[`default-ac-power`]) {
-    // return default ac-power profile
-    return clone(state.tdpProfiles[`default-ac-power`]);
-  } else {
-    // return regular default profile
-    return clone(state.tdpProfiles.default);
-  }
-}
 
 export const allStateSelector = (state: RootState) => state;
 export const initialLoadSelector = (state: RootState) =>
@@ -485,16 +464,17 @@ export const getCurrentTdpInfoSelector = (state: RootState) => {
   const { settings } = state;
   const { activeGameId, tdpProfile: activeTdpProfile } =
     activeTdpProfileSelector(state);
-  const tdp = activeTdpProfile.tdp;
-
-  if (settings.enableTdpProfiles) {
-    // tdp from game tdp profile
-    const displayName = get(settings, `gameDisplayNames.${activeGameId}`, "");
-    return { id: activeGameId, tdp, displayName };
-  } else {
-    // tdp from default profile
-    return { id: "default", tdp, displayName: "Default" };
-  }
+  const validWatts = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value) && value > 0;
+  const savedBatteryTdp = [activeTdpProfile.tdp, settings.tdpProfiles.default.tdp]
+    .find(validWatts) ?? DEFAULT_START_TDP;
+  const tdp = Math.max(MIN_PROFILE_TDP, Math.min(BATTERY_TDP_MAX, Math.round(savedBatteryTdp)));
+  const savedAcTdp = activeTdpProfile.acTdp;
+  const acTdp = validWatts(savedAcTdp)
+    ? Math.max(MIN_PROFILE_TDP, Math.min(AC_TDP_MAX, Math.round(savedAcTdp)))
+    : tdp;
+  const displayName = settings.gameDisplayNames[activeGameId] ?? "";
+  return { id: activeGameId, tdp, acTdp, acTdpEnabled: activeTdpProfile.acTdpEnabled === true, displayName };
 };
 
 // GPU selectors
@@ -540,17 +520,6 @@ export const getAdvancedOptionsInfoSelector = (state: RootState) => {
   return { advancedState: advanced, advancedOptions };
 };
 
-export const maxTdpAcProfilesEnabledSelector = (state: RootState) => {
-  const { advancedState } = getAdvancedOptionsInfoSelector(state);
-  const { isAcPower } = state.settings;
-
-  return (
-    isAcPower &&
-    Boolean(advancedState[AdvancedOptionsEnum.MAX_TDP_ON_AC_POWER]) &&
-    Boolean(advancedState[AdvancedOptionsEnum.AC_POWER_PROFILES])
-  );
-};
-
 export const getInstalledVersionNumSelector = (state: RootState) => {
   const { pluginVersionNum } = state.settings;
 
@@ -571,14 +540,12 @@ export const getPowerControlInfoSelector =
     if (!scalingDriver) {
       return {};
     }
-    const { epp, powerGovernor } = powerControls[scalingDriver];
+    const { epp, powerGovernor } = powerControls?.[scalingDriver] ?? {};
 
     return { epp, powerGovernor };
   };
 
 export const cpuVendorSelector = (state: RootState) => state.settings.cpuVendor;
-
-export const acPowerSelector = (state: RootState) => state.settings.isAcPower;
 
 export const supportsCustomAcPowerSelector = (state: RootState) =>
   state.settings.supportsCustomAcPowerManagement;
@@ -704,9 +671,8 @@ export const {
   setFixedGpuFrequency,
   updateAdvancedOption,
   updatePowerGovernor,
-  setReduxTdp,
+  updateProfileTdp,
   updateEpp,
-  setAcPower,
 } = settingsSlice.actions;
 
 export default settingsSlice.reducer;

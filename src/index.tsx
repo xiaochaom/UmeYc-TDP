@@ -1,9 +1,8 @@
 import { definePlugin } from "@decky/api";
 import { BsCpuFill } from "react-icons/bs";
-import { getSettings, setValuesForGameId } from "./backend/utils";
+import { getSettings, logInfo } from "./backend/utils";
 import { store } from "./redux-modules/store";
 import {
-  acPowerEventListener,
   currentGameInfoListener,
   resumeFromSuspendEventListener,
   suspendEventListener,
@@ -21,32 +20,19 @@ export default definePlugin(() => {
 
   // fetch settings from backend, send into redux state
   getSettings().then((result) => {
-    const results = result || {};
-
-    store.dispatch(
-      updateInitialLoad({
-        ...results,
-      }),
-    );
+    if (result == null) {
+      throw new Error("UmeYc-TDP settings could not be loaded");
+    }
+    store.dispatch(updateInitialLoad(result));
     store.dispatch(fetchPowerControlInfo());
-
-    setTimeout(() => {
-      setValuesForGameId({ gameId: "default" });
-    }, 0);
-  });
+  }).catch((error) => logInfo({ info: error }));
 
   const unregisterCurrentGameListener = currentGameInfoListener();
   const unregisterResumeListener = resumeFromSuspendEventListener();
   const unregisterSuspendListener = suspendEventListener();
 
-  let unregisterAcPowerListener: (() => void) | undefined;
-
-  acPowerEventListener().then((unregister) => {
-    unregisterAcPowerListener = unregister;
-  });
-
   return {
-    name: "SimpleDeckyTDP",
+    name: "UmeYc-TDP",
     content: <AppContainer />,
     icon: <BsCpuFill />,
     onDismount: () => {
@@ -54,11 +40,6 @@ export default definePlugin(() => {
         store.dispatch(cleanupAction());
         // if (unpatch) unpatch();
         if (unregisterCurrentGameListener) unregisterCurrentGameListener();
-        if (
-          unregisterAcPowerListener &&
-          typeof unregisterAcPowerListener === "function"
-        )
-          unregisterAcPowerListener();
         if (
           unregisterSuspendListener &&
           typeof unregisterSuspendListener === "function"

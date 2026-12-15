@@ -3,7 +3,6 @@ import {
   activeGameIdSelector,
   getAdvancedOptionsInfoSelector,
   setCpuBoost,
-  setEnableTdpProfiles,
   setSmt,
   updateAdvancedOption,
   updateEpp,
@@ -37,12 +36,6 @@ export const commonMiddleware =
       onSuspend();
     }
 
-    if (action.type === setEnableTdpProfiles.type) {
-      setSetting({
-        name: "enableTdpProfiles",
-        value: action.payload,
-      });
-    }
     if (action.type === updateMinTdp.type) {
       setSetting({
         name: "minTdp",

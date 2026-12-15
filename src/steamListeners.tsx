@@ -5,35 +5,28 @@ import {
   RESUME_INITIAL_DELAY_MS,
   RESUME_TDP_RESTORE_DELAY_MS,
   RESUME_TDP_RESTORE_MAX_DELAY_MS,
-  AC_POWER_DEBOUNCE_MS,
-  AC_POWER_POLL_INTERVAL_MS,
 } from "./utils/constants";
 import { store } from "./redux-modules/store";
 import {
   getAdvancedOptionsInfoSelector,
-  setAcPower,
   setCurrentGameInfo,
-  setReduxTdp,
+  activeGameIdSelector,
 } from "./redux-modules/settingsSlice";
 import { resumeAction, suspendAction } from "./redux-modules/extraActions";
 import {
   AdvancedOptionsEnum,
-  getCurrentAcPowerStatus,
-  getSupportsCustomAcPower,
   logInfo,
   onResume as backendOnResume,
   setMaxTdp,
   setPollTdp,
 } from "./backend/utils";
 import { getSuspendResumeObservable } from "./suspendResumeObservable/suspendResumeObservables";
-import { debounce } from "lodash";
 import {
   clearPollingInterval,
   setPolling,
 } from "./redux-modules/pollingMiddleware";
 
 let currentGameInfoListenerIntervalId: undefined | number;
-let previousIsAcPower: boolean | undefined;
 let tempMaxTdpTimeoutId: number | undefined;
 
 export const currentGameInfoListener = () => {
@@ -42,32 +35,9 @@ export const currentGameInfoListener = () => {
 
     const { settings } = store.getState();
 
-    const { isAcPower, advanced } = settings;
-
-    const compareId =
-      isAcPower && advanced[AdvancedOptionsEnum.AC_POWER_PROFILES]
-        ? `${results.id}-ac-power`
-        : results.id;
-
-    if (
-      settings.currentGameId !== compareId ||
-      isAcPower !== previousIsAcPower
-    ) {
-      handleTempMaxTdpProfile(compareId, advanced);
-
-      previousIsAcPower = isAcPower;
-
-      // new currentGameId, dispatch to the store
+    if (!settings.initialLoad && settings.currentGameId !== results.id) {
       store.dispatch(setCurrentGameInfo(results));
-
-      if (
-        advanced[AdvancedOptionsEnum.AC_POWER_PROFILES] &&
-        advanced[AdvancedOptionsEnum.MAX_TDP_ON_AC_POWER] &&
-        isAcPower
-      ) {
-        // set max TDP on AC TDP Profile
-        store.dispatch(setReduxTdp(settings.maxTdp));
-      }
+      handleTempMaxTdpProfile(results.id, settings.advanced);
     }
   }, GAME_INFO_POLL_INTERVAL_MS);
 
@@ -93,7 +63,8 @@ function handleTempMaxTdpProfile(compareId: string, advanced: Record<string, unk
       setMaxTdp();
 
       tempMaxTdpTimeoutId = window.setTimeout(() => {
-        setPollTdp({ currentGameId: compareId });
+        const activeGameId = activeGameIdSelector(store.getState());
+        setPollTdp({ currentGameId: activeGameId });
         setPolling();
       }, tempMaxTdpProfileDuration * 1000);
     }, TEMP_MAX_TDP_DEBOUNCE_MS);
@@ -155,7 +126,6 @@ export const suspendEventListener = () => {
 
   return undefined;
 };
-
 const onResume = async () => {
   try {
     await backendOnResume();
@@ -243,58 +213,6 @@ export const resumeFromSuspendEventListener = () => {
     return unregisterOnResume;
   } catch (e) {
     console.error(e);
-  }
-
-  return undefined;
-};
-
-let eACState: number | undefined;
-
-const setAcState = (newACState: number) => {
-  // eACState = 2 for AC power, 1 for Battery
-  if (newACState !== eACState) {
-    eACState = newACState;
-    store.dispatch(setAcPower(newACState));
-  }
-};
-
-let debouncedSetAcPower = debounce(setAcState, AC_POWER_DEBOUNCE_MS);
-
-export const acPowerEventListener = async () => {
-  try {
-    const supportsCustomAcPowerManagement: unknown =
-      await getSupportsCustomAcPower();
-
-    if (supportsCustomAcPowerManagement as boolean) {
-      const intervalId = window.setInterval(async () => {
-        const current_ac_power_status: unknown =
-          await getCurrentAcPowerStatus();
-
-        let newACState = 1;
-
-        if ((current_ac_power_status as string) === "1") {
-          newACState = 2;
-        }
-
-        setAcState(newACState);
-      }, AC_POWER_POLL_INTERVAL_MS);
-
-      const unregister = () => {
-        window.clearInterval(intervalId);
-      };
-
-      return unregister;
-    } else {
-      // use steam's battery state change
-      const unregister = SteamClient.System.RegisterForBatteryStateChanges(
-        (e: { eACState: number }) => {
-          debouncedSetAcPower(e.eACState);
-        },
-      ).unregister;
-      return unregister;
-    }
-  } catch (e) {
-    logInfo({ info: `error in ac power listener ${e}` });
   }
 
   return undefined;

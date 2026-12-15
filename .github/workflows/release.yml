@@ -32,32 +32,39 @@ jobs:
       - name: Build frontend from source
         run: |
           ./scripts/build_i18n_json.sh
-          ls src/i18n/languages.json
-          pnpm i
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
           pnpm run build
-        continue-on-error: true
+          python3 -B -m unittest discover -s tests
 
       - name: Download Decky Plugin CLI
         run: |
           mkdir $(pwd)/cli
-          curl -L -o $(pwd)/cli/decky "https://github.com/SteamDeckHomebrew/cli/releases/latest/download/decky-linux-x86_64"
+          curl -fsSL --retry 3 -o $(pwd)/cli/decky "https://github.com/SteamDeckHomebrew/cli/releases/latest/download/decky-linux-x86_64"
           chmod +x $(pwd)/cli/decky
 
       - name: Build plugin
         run: |
           $(pwd)/cli/decky plugin build $(pwd)
-          unzip "out/SimpleDeckyTDP.zip" -d "out/SimpleDeckyTDP"
+          unzip -q out/UmeYc-TDP.zip -d out/check
+          cd out/check/UmeYc-TDP
+          for file in plugin.json package.json main.py dist/index.js py_modules/tdp_scheduler.py py_modules/frame_telemetry.py bin/ryzenadj; do
+            test -s "$file" || { echo "Missing $file"; exit 1; }
+          done
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "v$(jq -r .version package.json)" = "$GITHUB_REF_NAME"
+          fi
 
       - name: show files
         run: |
-          ls out/SimpleDeckyTDP.zip
-          7z l out/SimpleDeckyTDP.zip
+          ls out/UmeYc-TDP.zip
+          7z l out/UmeYc-TDP.zip
 
       - name: Publish Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SimpleDeckyTDP
-          path: out/SimpleDeckyTDP.zip
+          name: UmeYc-TDP
+          path: out/UmeYc-TDP.zip
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -77,12 +84,25 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            /tmp/artifacts/SimpleDeckyTDP/SimpleDeckyTDP.zip
+            /tmp/artifacts/UmeYc-TDP/UmeYc-TDP.zip
           tag_name: ${{ github.ref_name }}
+          name: UmeYc-TDP ${{ github.ref_name }}
           body: |
-            SimpleDeckyTDP
-          draft: true
-          generate_release_notes: true
-          prerelease: contains(github.ref, 'pre')
+            下载 `UmeYc-TDP.zip`，通过 Decky Loader 从 ZIP 安装。使用前请停用其他工具的 TDP 控制。
+
+            - 支持全局和单游戏档案，可为电池和插电分别设置自动或手动功耗参数。
+            - 自动模式通过 Gamescope 在内存中采样，默认以 25 W 起步，目标 60 FPS，支持 30–120 FPS。游戏锁帧时会根据实测收益回退功耗。
+            - 自动模式支持电池 5–35 W、独立插电 5–55 W，手动模式支持电池 5–50 W、独立插电 5–120 W。实际范围受设备限制。
+
+            Install `UmeYc-TDP.zip` through Decky Loader. Disable other TDP controllers first.
+
+            - Global and per-game profiles with separate battery and AC settings for automatic and manual modes.
+            - Automatic TDP uses in-memory Gamescope samples and backs off when extra power provides little FPS gain. Defaults are 25 W and 60 FPS, with targets from 30 to 120 FPS.
+            - Automatic ranges are 5–35 W on battery and 5–55 W on AC. Manual ranges are 5–50 W and 5–120 W, subject to device limits.
+
+            [中文](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md) · [English](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.en.md) · [Upstream SimpleDeckyTDP](https://github.com/aarron-lee/SimpleDeckyTDP)
+          fail_on_unmatched_files: true
+          draft: ${{ github.ref_name != 'v1.1.0' }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -24,7 +24,7 @@ def get_saved_settings():
 def set_setting(name: str, value):
   return setting_file.setSetting(name, value)
 
-def merge_tdp_profiles(tdp_profiles):
+def merge_tdp_profiles(tdp_profiles, **updated_settings):
   settings = get_saved_settings()
 
   if not settings.get('tdpProfiles'):
@@ -32,7 +32,7 @@ def merge_tdp_profiles(tdp_profiles):
   profiles = settings['tdpProfiles']
   deep_merge(tdp_profiles, profiles)
 
-  setting_file.settings['tdpProfiles'] = profiles
+  settings.update(updated_settings)
   setting_file.commit()
 
 def get_tdp_profile(gameId):
@@ -62,11 +62,12 @@ def per_game_profiles_enabled():
 
 def get_active_tdp_profile(gameId):
   settings = get_saved_settings()
+  profiles = settings.get('tdpProfiles') or {}
+  default_profile = profiles.get('default', {})
 
   if settings.get("enableTdpProfiles", False):
-    return get_tdp_profile(gameId)
-  else:
-    return get_tdp_profile('default')
+    return profiles.get(gameId) or default_profile
+  return default_profile
 
 def get_nested_setting(path):
   if not path:

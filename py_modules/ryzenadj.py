@@ -3,12 +3,13 @@ import os
 import shutil
 import decky_plugin
 from time import sleep
+from pathlib import Path
 import device_utils
 from plugin_settings import get_nested_setting
 
 LOCAL_RYZENADJ = f'{decky_plugin.DECKY_USER_HOME}/.local/bin/ryzenadj'
 NIX_RYZENADJ = f'{decky_plugin.DECKY_USER_HOME}/.nix-profile/bin/ryzenadj'
-FALLBACK_RYZENADJ = f'{decky_plugin.DECKY_USER_HOME}/homebrew/plugins/SimpleDeckyTDP/bin/ryzenadj'
+FALLBACK_RYZENADJ = str(Path(__file__).resolve().parents[1] / 'bin' / 'ryzenadj')
 
 RYZENADJ_PATH = None
 
@@ -68,10 +69,11 @@ def set_tdp(tdp: int):
       '--stapm-limit', f"{tdp}",
       '--fast-limit', f"{tdp}",
       '--slow-limit', f"{tdp}",
-      '--tctl-temp', f"95",
-      '--apu-skin-temp', f"95",
-      '--dgpu-skin-temp', f"95"
+      '--tctl-temp', '95',
     ]
+    # Win 5 rejects both skin limits even after successfully setting the TDP.
+    if device_utils.get_device_name() != 'G1618-05':
+      commands.extend(['--apu-skin-temp', '95', '--dgpu-skin-temp', '95'])
 
     if get_advanced_option_value(
       # advanced_options.DefaultSettings.ENABLE_APU_SLOW_LIMIT.value

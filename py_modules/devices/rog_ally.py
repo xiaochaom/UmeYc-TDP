@@ -111,8 +111,10 @@ def set_tdp(tdp):
       with open(STAPM_WMI_PATH, 'w') as file:
         file.write(f'{tdp}')
       sleep(0.1)
+    return True
   except Exception as e:
     decky_plugin.logger.error(f"{__name__} asus wmi tdp {tdp} error {e}")
+    return False
 
 def is_bazzite_deck():
   IMAGE_INFO = "/usr/share/ublue-os/image-info.json"

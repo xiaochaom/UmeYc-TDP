@@ -2,12 +2,15 @@ import os
 import stat
 import decky_plugin
 import subprocess
+from urllib.error import HTTPError
 import urllib.request
 import json
 import ssl
 import shutil
+from pathlib import Path
+from plugin_settings import settings_path
 
-API_URL = "https://api.github.com/repos/aarron-lee/SimpleDeckyTDP/releases/latest"
+API_URL = "https://api.github.com/repos/xiaochaom/UmeYc-TDP/releases/latest"
 
 def restart_decky_loader():
   env = os.environ.copy()
@@ -32,10 +35,10 @@ def download_latest_build():
 
   download_url = json_data.get("assets")[0].get("browser_download_url")
 
-  file_path = "/tmp/SimpleDeckyTDP.tar.gz"
+  file_path = "/tmp/UmeYc-TDP.tar.gz"
 
   if download_url.endswith(".zip"):
-    file_path = "/tmp/SimpleDeckyTDP.zip"
+    file_path = "/tmp/UmeYc-TDP.zip"
 
   with urllib.request.urlopen(download_url, context=gcontext) as response, open(file_path, 'wb') as output_file:
     output_file.write(response.read())
@@ -47,7 +50,7 @@ def ota_update():
   downloaded_filepath = download_latest_build()
 
   if os.path.exists(downloaded_filepath):
-    plugin_dir = f'{decky_plugin.DECKY_USER_HOME}/homebrew/plugins/SimpleDeckyTDP'
+    plugin_dir = Path(__file__).resolve().parents[1]
 
     try:
       recursive_chmod(plugin_dir, stat.S_IWUSR)
@@ -62,17 +65,16 @@ def ota_update():
     except Exception as e:
       decky_plugin.logger.error(f'error during install {e}')
 
-    restart_decky_loader()
-
-    return result
+    return restart_decky_loader()
 
 def get_latest_version():
-  gcontext = ssl.SSLContext()
-
-  response = urllib.request.urlopen(API_URL, context=gcontext)
-  json_data = json.load(response)
-
-  tag = json_data.get("tag_name")
+  try:
+    with urllib.request.urlopen(API_URL, context=ssl.create_default_context(), timeout=5) as response:
+      tag = json.load(response).get("tag_name", "")
+  except HTTPError as error:
+    if error.code == 404:
+      return ""
+    raise
   # if tag is a v* tag, remove the v
   if tag.startswith("v"):
       tag = tag[1:]
@@ -80,13 +82,8 @@ def get_latest_version():
 
 def reset_settings():
   try:
-    settings_file = f'{decky_plugin.DECKY_USER_HOME}/homebrew/settings/SimpleDeckyTDP/settings.json'
-    os.remove(settings_file)
-
-    decky_plugin.logger.info(f'removed settings file at {settings_file}')
-
-    restart_decky_loader()
-
-    return result
+    os.remove(settings_path)
+    decky_plugin.logger.info(f'removed settings file at {settings_path}')
+    return restart_decky_loader()
   except Exception as e:
     decky_plugin.logger.error(f'error during plugin settings reset {e}')

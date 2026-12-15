@@ -1,17 +1,21 @@
 import json
 import os
 import locale
+from pathlib import Path
 import decky_plugin
 
 STEAM_CONFIG_PATHS = [
     f'{decky_plugin.DECKY_USER_HOME}/.steam/registry.vdf',
 ]
 
-I18N_DIR = f'{decky_plugin.DECKY_USER_HOME}/homebrew/plugins/SimpleDeckyTDP/i18n'
+PLUGIN_DIR = Path(__file__).resolve().parents[1]
+I18N_DIR = PLUGIN_DIR / 'i18n'
+if not I18N_DIR.is_dir():
+    I18N_DIR = PLUGIN_DIR / 'defaults' / 'i18n'
 
 # Language metadata
-LANGS = None
-STEAM_LANGUAGE_MAP = None
+LANGS = {}
+STEAM_LANGUAGE_MAP = {}
 
 def load_configs():
     global LANGS

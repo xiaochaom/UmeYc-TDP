@@ -1,29 +1,39 @@
-import os
-import decky_plugin
+from pathlib import Path
 
-AC_POWER_PATH = None
+POWER_SUPPLIES = Path('/sys/class/power_supply')
 
-def custom_ac_power_management_path():
-  global AC_POWER_PATH
 
-  if bool(AC_POWER_PATH):
-    return AC_POWER_PATH
-
-  filename = None
+def _read(path):
   try:
-    for n in os.listdir("/sys/class/power_supply"):
-      if n.startswith("AC") or n.startswith("ADP"):
-        filename = n
+    return path.read_text().strip().lower()
+  except OSError:
+    return ''
 
-    if filename is None:
-      return None
-    AC_POWER_PATH = f'/sys/class/power_supply/{filename}/online'
-    return AC_POWER_PATH
-  except Exception as e:
-    decky_plugin.logger.error(f"{__name__} custom ac power path error {e}")
-    return None
 
-def supports_custom_ac_power_management():
-  ac_power_path = custom_ac_power_management_path()
+def get_ac_power_status():
+  # Use the adapter's online flag when available. A battery may report
+  # "full" or "not charging" briefly after the adapter goes offline.
+  online_states = set()
+  battery_supplies = []
+  for supply in POWER_SUPPLIES.glob('*'):
+    supply_type = _read(supply / 'type')
+    if supply_type == 'battery' or supply.name.startswith('BAT'):
+      if _read(supply / 'scope') != 'device':
+        battery_supplies.append(supply)
+    elif (
+      supply_type in ('mains', 'wireless') or supply_type.startswith('usb')
+      or supply.name.startswith(('AC', 'ADP'))
+    ) and _read(supply / 'scope') != 'device':
+      online = _read(supply / 'online')
+      if online in ('0', '1'):
+        online_states.add(online)
 
-  return bool(ac_power_path) and os.path.exists(ac_power_path)
+  if online_states:
+    return '1' in online_states
+
+  battery_states = {_read(supply / 'status') for supply in battery_supplies}
+  if battery_states.intersection(('charging', 'full', 'not charging')):
+    return True
+  if 'discharging' in battery_states:
+    return False
+  return None

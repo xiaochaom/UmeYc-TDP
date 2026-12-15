@@ -69,18 +69,20 @@ const EppSlider: FC<{ powerControlInfo: PowerControlInfo }> = ({
     eppOptions,
     simpleLabelsEnabled
   );
+  if (notchLabels.length === 0) return null;
 
   let handleSliderChange = (value: number) => {
     if (powerGovernor === "performance" && pstateStatus === "active") {
       return;
     }
     const eppOption = idxToOption[value];
+    if (!eppOption) return;
     return dispatch(updateEpp({ epp: eppOption, scalingDriver }));
   };
 
   const defaultEpp = DEFAULT_POWER_CONTROLS[scalingDriver]?.epp || "power";
 
-  let sliderValue = optionToIdx[epp || defaultEpp];
+  const sliderValue = optionToIdx[epp || defaultEpp] ?? 0;
 
   if (
     powerGovernor === "performance" &&

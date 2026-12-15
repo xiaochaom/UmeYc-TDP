@@ -62,12 +62,38 @@ def intel_tdp_path():
 
   return INTEL_TDP_PATH
 
+def get_auto_tdp_bounds(maximum):
+  minimum = 5
+  if device_utils.is_steam_deck():
+    custom_limits = advanced_options.get_setting(advanced_options.SteamDeckSettings.DECK_CUSTOM_TDP_LIMITS.value)
+    return minimum, min(maximum, 20 if custom_limits else 15)
+  is_intel = device_utils.is_intel()
+  limits = get_intel_tdp_limits() if is_intel else get_default_tdp_range()
+  if is_intel:
+    maximum = min(maximum, INTEL_MAX_TDP)
+  elif not limits:
+    maximum = min(maximum, get_ryzenadj_tdp_max())
+  if limits:
+    maximum = max(1, min(maximum, int(limits[1])))
+    minimum = min(maximum, max(minimum, int(limits[0])))
+  return minimum, maximum
+
+
+def get_ryzenadj_tdp_max():
+  override = advanced_options.get_setting(advanced_options.DefaultSettings.ENABLE_MAX_TDP_OVERRIDE.value)
+  device = device_utils.get_device_name()
+  return 120 if override or 'ROG Flow Z13 GZ302' in device else 40
+
+
 def set_tdp(tdp: int):
   if not advanced_options.tdp_control_enabled():
     return
 
   if device_utils.is_steam_deck():
-    return steam_deck.set_tdp(tdp)
+    custom_limits = advanced_options.get_setting(
+      advanced_options.SteamDeckSettings.DECK_CUSTOM_TDP_LIMITS.value
+    )
+    return steam_deck.set_tdp(min(tdp, 20 if custom_limits else 15))
 
   if device_utils.is_intel():
     tdp_path = intel_tdp_path()
@@ -77,7 +103,9 @@ def set_tdp(tdp: int):
       decky_plugin.logger.info("No Known Path for to set TDP on this Intel chipset")
       return
 
-    return execute_tdp_command(tdp, tdp_path)
+    _, max_tdp = get_intel_tdp_limits()
+    intel_limit = int(max_tdp) if max_tdp > 0 else 15
+    return execute_tdp_command(min(tdp, intel_limit, INTEL_MAX_TDP), tdp_path)
   else:
     return set_amd_tdp(tdp)
 
@@ -102,7 +130,7 @@ def set_amd_tdp(tdp: int):
           return rog_ally.set_tdp(tdp)
 
     # use ryzenadj by default (only for non-WMI devices)
-    return ryzenadj.set_tdp(tdp)
+    return ryzenadj.set_tdp(min(tdp, get_ryzenadj_tdp_max()))
   except Exception as e:
     decky_plugin.logger.error(e)
 
@@ -410,8 +438,9 @@ def execute_tdp_command(tdp, tdp_path):
   try:
     if os.path.exists(tdp_path):
       with open(tdp_path, 'w') as file:
-        file.write(tdp_microwatts)
+        file.write(str(tdp_microwatts))
         file.close()
+      return True
     else:
       # fallback to tdp via subprocess
       env = os.environ.copy()

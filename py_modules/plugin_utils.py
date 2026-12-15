@@ -1,9 +1,12 @@
+import ac_power
 import decky_plugin
 import plugin_timeout
 from time import sleep
+from subprocess import CompletedProcess
 import advanced_options
-from plugin_settings import bootstrap_profile, merge_tdp_profiles, get_tdp_profile, set_setting as persist_setting
-from cpu_utils import ScalingDrivers, set_tdp, set_cpb_boost, get_scaling_driver, set_smt, supports_cpu_boost
+from plugin_settings import bootstrap_profile, merge_tdp_profiles, get_tdp_profile
+from cpu_utils import ScalingDrivers, get_auto_tdp_bounds, set_tdp, set_cpb_boost, get_scaling_driver, set_smt, supports_cpu_boost
+from tdp_scheduler import AUTO_AC_MAX, auto_settings
 from gpu_utils import set_gpu_frequency_range
 import power_utils
 import charge_limit
@@ -84,13 +87,44 @@ def set_cpu_boost_for_tdp_profile(tdp_profile):
   if supports_cpu_boost():
     set_cpb_boost(cpu_boost)
 
-def set_tdp_for_tdp_profile(tdp_profile):
-  if tdp_profile.get('tdp'):
-    try:
-      with plugin_timeout.time_limit(3):
-        set_tdp(tdp_profile.get('tdp'))
-    except Exception as e:
-      decky_plugin.logger.error(f'main#set_tdp_for_tdp_profile timeout {e}')
+def get_auto_profile_settings(tdp_profile, on_ac_power):
+  return auto_settings(tdp_profile, on_ac_power, get_auto_tdp_bounds(AUTO_AC_MAX))
+
+
+def get_profile_tdp(tdp_profile, on_ac_power):
+  if tdp_profile.get('tdpMode') == 'auto':
+    return get_auto_profile_settings(tdp_profile, on_ac_power).start
+  battery_tdp = tdp_profile.get('tdp')
+  if not _valid_tdp(battery_tdp):
+    battery_tdp = get_tdp_profile('default').get('tdp')
+  if not _valid_tdp(battery_tdp):
+    battery_tdp = 12
+  ac_tdp = tdp_profile.get('acTdp')
+  if on_ac_power and tdp_profile.get('acTdpEnabled') is True and _valid_tdp(ac_tdp):
+    return max(5, min(120, round(ac_tdp)))
+  return max(5, min(50, round(battery_tdp)))
+
+
+def _valid_tdp(watts):
+  return type(watts) in (int, float) and 0 < watts < float('inf')
+
+
+def set_tdp_for_tdp_profile(tdp_profile, on_ac_power=None):
+  if on_ac_power is None:
+    on_ac_power = ac_power.get_ac_power_status()
+  return write_tdp(get_profile_tdp(tdp_profile, on_ac_power))
+
+
+def write_tdp(watts):
+  try:
+    with plugin_timeout.time_limit(3):
+      result = set_tdp(watts)
+      return result is True or type(result) is int and result == 0 or (
+        isinstance(result, CompletedProcess) and result.returncode == 0
+      )
+  except Exception as e:
+    decky_plugin.logger.error(f'main#set_tdp_for_tdp_profile timeout {e}')
+    return False
 
 def set_gpu_for_tdp_profile(tdp_profile):
   gpu_mode = tdp_profile.get('gpuMode')

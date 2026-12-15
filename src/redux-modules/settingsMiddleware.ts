@@ -1,13 +1,12 @@
 import { Dispatch } from "redux";
 import {
   activeGameIdSelector,
-  getAdvancedOptionsInfoSelector,
   setCurrentGameInfo,
   setEnableTdpProfiles,
   setFixedGpuFrequency,
   setGpuFrequency,
   setGpuMode,
-  setReduxTdp,
+  updateProfileTdp,
   updateAdvancedOption,
   updateInitialLoad,
   updatePollRate,
@@ -16,7 +15,6 @@ import {
 import {
   setSetting,
   setPollTdp,
-  persistTdp,
   saveTdpProfiles,
 } from "../backend/utils";
 import { PayloadAction } from "@reduxjs/toolkit";
@@ -24,6 +22,7 @@ import { cleanupAction, resumeAction } from "./extraActions";
 import { debounce } from "lodash";
 import { clearPollingInterval, setPolling } from "./pollingMiddleware";
 import { PERSIST_DEBOUNCE_MS } from "../utils/constants";
+import type { RootState } from "./store";
 
 const resetTdpActionTypes = [
   setEnableTdpProfiles.type,
@@ -32,23 +31,18 @@ const resetTdpActionTypes = [
   updateInitialLoad.type,
 ] as string[];
 
-const debouncedPersistTdp = debounce(persistTdp, PERSIST_DEBOUNCE_MS);
-
-interface PersistGpuArgs {
-  state: { settings: { tdpProfiles: Record<string, unknown> } };
-  activeGameId: string;
-  advancedState: Record<string, unknown>;
-}
-
-const persistGpu = ({ state, activeGameId, advancedState }: PersistGpuArgs) => {
+const saveSettings = (getState: () => RootState) => {
+  const state = getState();
   return saveTdpProfiles({
     tdpProfiles: state.settings.tdpProfiles,
-    currentGameId: activeGameId,
-    advanced: advancedState,
+    currentGameId: activeGameIdSelector(state),
+    runningAppId: state.settings.currentGameId,
+    advanced: state.settings.advanced,
+    enableTdpProfiles: state.settings.enableTdpProfiles,
   });
 };
 
-const debouncedPersistGpu = debounce(persistGpu, PERSIST_DEBOUNCE_MS);
+const debouncedSaveSettings = debounce(saveSettings, PERSIST_DEBOUNCE_MS);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const settingsMiddleware =
@@ -58,8 +52,6 @@ export const settingsMiddleware =
     const result = dispatch(action);
 
     const state = store.getState();
-
-    const { advancedState } = getAdvancedOptionsInfoSelector(state);
 
     const activeGameId = activeGameIdSelector(state);
 
@@ -71,20 +63,17 @@ export const settingsMiddleware =
     if (
       action.type === setGpuMode.type ||
       action.type === setGpuFrequency.type ||
-      action.type === setFixedGpuFrequency.type
+      action.type === setFixedGpuFrequency.type ||
+      updateProfileTdp.match(action)
     ) {
-      debouncedPersistGpu({
-        state,
-        activeGameId,
-        advancedState,
-      });
-    }
-
-    if (action.type === setReduxTdp.type) {
-      debouncedPersistTdp({
-        tdp: action.payload as number,
-        gameId: activeGameId,
-      });
+      if (updateProfileTdp.match(action) && (
+        action.payload.acTdpEnabled !== undefined || action.payload.autoAcEnabled !== undefined || action.payload.tdpMode !== undefined
+      )) {
+        debouncedSaveSettings.cancel();
+        saveSettings(store.getState);
+      } else {
+        debouncedSaveSettings(store.getState);
+      }
     }
 
     if (action.type === updatePollRate.type) {
@@ -101,15 +90,13 @@ export const settingsMiddleware =
     }
 
     if (resetTdpActionTypes.includes(action.type)) {
-      saveTdpProfiles({
-        tdpProfiles: state.settings.tdpProfiles,
-        currentGameId: activeGameId,
-        advanced: advancedState,
-      });
+      debouncedSaveSettings.cancel();
+      saveSettings(store.getState);
       setPolling();
     }
 
     if (action.type === cleanupAction.type) {
+      debouncedSaveSettings.flush();
       clearPollingInterval();
     }
 
