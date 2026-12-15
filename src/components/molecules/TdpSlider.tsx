@@ -2,7 +2,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { useEffect, useId, useRef, useState } from "react";
 import { Focusable } from "@decky/ui";
 import { getAutoTdpStatus } from "../../backend/utils";
-import { activeTdpProfileSelector, getCurrentTdpInfoSelector, updateProfileTdp } from "../../redux-modules/settingsSlice";
+import { activeTdpModeSelector, activeTdpProfileSelector, getCurrentTdpInfoSelector, updateProfileTdp } from "../../redux-modules/settingsSlice";
 import { AC_TDP_MAX, AUTO_AC_TDP_MAX, AUTO_BATTERY_TDP_MAX, BATTERY_TDP_MAX, MIN_PROFILE_TDP } from "../../utils/constants";
 import ErrorBoundary from "../ErrorBoundary";
 import { AutoTdpRangeSlider, type TdpRange } from "../atoms/AutoTdpRangeSlider";
@@ -14,8 +14,7 @@ type TdpMode = typeof tdpModes[number];
 
 export const TdpSlider = () => {
   const dispatch = useDispatch();
-  const { tdpProfile } = useSelector(activeTdpProfileSelector);
-  const mode: TdpMode = tdpProfile.tdpMode === "auto" ? "auto" : "manual";
+  const mode = useSelector(activeTdpModeSelector);
   const id = useId();
   const tabRefs = useRef<Partial<Record<TdpMode, HTMLDivElement | null>>>({});
   const selectMode = (tdpMode: TdpMode) => {

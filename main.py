@@ -20,7 +20,7 @@ from devices import lenovo
 import charge_limit
 import i18n
 from frame_telemetry import GamescopeTelemetry
-from tdp_scheduler import TdpScheduler
+from tdp_scheduler import TdpScheduler, is_auto_mode
 
 class Plugin:
   _current_game_id = 'default'
@@ -204,7 +204,7 @@ class Plugin:
     self._stop_auto()
     if not advanced_options.get_setting(advanced_options.DefaultSettings.FORCE_DISABLE_TDP_ON_RESUME.value):
       profile = get_active_tdp_profile(self._current_game_id)
-      if profile.get('tdpMode') == 'auto':
+      if is_auto_mode(profile):
         self._apply_profile_tdp(profile)
     decky_plugin.logger.info(f'main#on_resume complete')
 
@@ -264,7 +264,7 @@ class Plugin:
     max_tdp = settings.get('maxTdp')
     if (max_tdp and max_tdp > 10):
       profile = get_active_tdp_profile(self._current_game_id)
-      if profile.get('tdpMode') != 'auto' and not self._suspended:
+      if not is_auto_mode(profile) and not self._suspended:
         watts = plugin_utils.get_profile_tdp({**profile, 'tdp': max_tdp, 'acTdp': max_tdp}, ac_power.get_ac_power_status())
         self._write_tdp(watts)
 
@@ -291,7 +291,7 @@ class Plugin:
       return
     if on_ac_power is None:
       on_ac_power = bool(ac_power.get_ac_power_status())
-    if profile.get('tdpMode') != 'auto':
+    if not is_auto_mode(profile):
       self._stop_auto()
       watts = plugin_utils.get_profile_tdp(profile, on_ac_power)
     else:

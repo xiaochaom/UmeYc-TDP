@@ -21,6 +21,8 @@ Device and firmware limits apply. The wattage in the panel is the TDP set by the
 
 ## Automatic TDP
 
+New installations and legacy profiles without a saved mode default to automatic TDP. Profiles with a saved manual selection continue to use manual TDP.
+
 Automatic mode starts at **25 W** and targets **60 FPS** on battery and **120 FPS** with separate AC settings by default. You can set a target from **30 to 120 FPS**. The target guides power adjustments. You control frame caps through Steam or the game.
 
 The plugin reads frame times for the running Steam game directly through Gamescope’s `gamescope_control` interface, version 6 or later. It keeps frame data in memory only, summarizing it and clearing the queue once per second. The scheduler uses the median FPS of every three valid samples to decide whether to adjust TDP. Sampling continues with the performance overlay off.

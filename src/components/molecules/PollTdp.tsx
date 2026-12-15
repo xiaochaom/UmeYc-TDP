@@ -1,7 +1,6 @@
 import { usePollInfo, useSetPollRate } from "../../hooks/usePollState";
 import { useSelector } from "react-redux";
-import { activeTdpProfileSelector } from "../../redux-modules/settingsSlice";
-import type { RootState } from "../../redux-modules/store";
+import { activeTdpModeSelector } from "../../redux-modules/settingsSlice";
 import ErrorBoundary from "../ErrorBoundary";
 import { DeckyField, DeckyRow, DeckySection, DeckySlider } from "../atoms/DeckyFrontendLib";
 import t from '../../i18n/i18n';
@@ -10,9 +9,7 @@ import { POLL_RATE_MIN_SEC, POLL_RATE_MAX_SEC } from "../../utils/constants";
 export function PollTdp() {
   const { enabled, pollRate } = usePollInfo();
   const setPollRate = useSetPollRate();
-  const automatic = useSelector(
-    (state: RootState) => activeTdpProfileSelector(state).tdpProfile?.tdpMode === "auto",
-  );
+  const automatic = useSelector(activeTdpModeSelector) === "auto";
 
   if (automatic) {
     return (

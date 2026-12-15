@@ -28,6 +28,10 @@ class AutoSettings:
   maximum: int
 
 
+def is_auto_mode(profile):
+  return profile.get('tdpMode') != 'manual'
+
+
 def auto_settings(profile, on_ac_power, hardware_bounds):
   limit = AUTO_BATTERY_MAX
   minimum, start, maximum = auto_tdp_range(profile, 'auto', limit, AUTO_START)

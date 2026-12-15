@@ -88,17 +88,17 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: UmeYc-TDP ${{ github.ref_name }}
           body: |
-            自动和手动模式现在都默认开启独立插电功耗。自动模式的默认目标为电池 **60 FPS**、插电 **120 FPS**。升级后会保留已保存的开关和自定义目标帧率。
+            新安装和缺少模式设置的旧档案默认使用**自动模式**。已保存手动模式的档案继续使用手动设置。切换游戏和唤醒掌机后，面板与后台调度都按同一规则选择模式。
 
             下载 `UmeYc-TDP.zip`，通过 Decky Loader 从 ZIP 安装或更新。
 
-            Separate AC settings now default to on in both automatic and manual modes. Automatic mode targets **60 FPS** on battery and **120 FPS** on AC by default. The update preserves saved switch settings and custom FPS targets.
+            New installations and legacy profiles without a saved mode default to **automatic TDP**. Profiles with a saved manual selection use manual TDP. The panel and scheduler now apply the same rule when switching games or resuming from sleep.
 
             Download `UmeYc-TDP.zip` and install or update it through Decky Loader.
 
             [中文](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md) · [English](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.en.md) · [Upstream SimpleDeckyTDP](https://github.com/aarron-lee/SimpleDeckyTDP)
           fail_on_unmatched_files: true
-          draft: ${{ github.ref_name != 'v1.1.1' }}
+          draft: ${{ github.ref_name != 'v1.1.2' }}
           prerelease: ${{ contains(github.ref_name, '-') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

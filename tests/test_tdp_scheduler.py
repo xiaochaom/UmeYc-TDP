@@ -1,9 +1,15 @@
 import unittest
 
-from py_modules.tdp_scheduler import FrameSample, TdpScheduler, auto_settings
+from py_modules.tdp_scheduler import FrameSample, TdpScheduler, auto_settings, is_auto_mode
 
 
 class AutoSettingsTest(unittest.TestCase):
+  def test_profiles_without_a_mode_default_to_automatic(self):
+    self.assertTrue(is_auto_mode({}))
+    self.assertTrue(is_auto_mode({'tdp': 50, 'acTdp': 55}))
+    self.assertTrue(is_auto_mode({'tdpMode': 'auto'}))
+    self.assertFalse(is_auto_mode({'tdpMode': 'manual', 'tdp': 25}))
+
   def test_targets_by_power_source(self):
     bounds = (5, 80)
     self.assertEqual(auto_settings({}, False, bounds).target, 60)

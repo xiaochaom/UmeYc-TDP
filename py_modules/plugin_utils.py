@@ -6,7 +6,7 @@ from subprocess import CompletedProcess
 import advanced_options
 from plugin_settings import bootstrap_profile, merge_tdp_profiles, get_tdp_profile
 from cpu_utils import ScalingDrivers, get_auto_tdp_bounds, set_tdp, set_cpb_boost, get_scaling_driver, set_smt, supports_cpu_boost
-from tdp_scheduler import AUTO_AC_MAX, auto_settings
+from tdp_scheduler import AUTO_AC_MAX, auto_settings, is_auto_mode
 from gpu_utils import set_gpu_frequency_range
 import power_utils
 import charge_limit
@@ -92,7 +92,7 @@ def get_auto_profile_settings(tdp_profile, on_ac_power):
 
 
 def get_profile_tdp(tdp_profile, on_ac_power):
-  if tdp_profile.get('tdpMode') == 'auto':
+  if is_auto_mode(tdp_profile):
     return get_auto_profile_settings(tdp_profile, on_ac_power).start
   battery_tdp = tdp_profile.get('tdp')
   if not _valid_tdp(battery_tdp):

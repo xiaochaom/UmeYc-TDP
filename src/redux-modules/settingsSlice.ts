@@ -248,10 +248,6 @@ export const settingsSlice = createSlice({
       state.pollRate = action.payload.pollRate || DEFAULT_POLL_RATE;
       if (action.payload.tdpProfiles) {
         merge(state.tdpProfiles, action.payload.tdpProfiles);
-        const savedDefault = action.payload.tdpProfiles.default;
-        if (savedDefault && !savedDefault.tdpMode) {
-          state.tdpProfiles.default.tdpMode = "manual";
-        }
       }
       if (pluginVersionNum) {
         state.pluginVersionNum = pluginVersionNum;
@@ -470,6 +466,9 @@ export const getCurrentSmtSelector = (state: RootState) => {
 
   return Boolean(activeTdpProfile.smt);
 };
+
+export const activeTdpModeSelector = (state: RootState) =>
+  activeTdpProfileSelector(state).tdpProfile?.tdpMode === "manual" ? "manual" : "auto";
 
 export const getCurrentTdpInfoSelector = (state: RootState) => {
   const { settings } = state;
