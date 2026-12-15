@@ -25,10 +25,20 @@ New installations and legacy profiles without a saved mode default to automatic 
 
 Automatic mode starts at **25 W** and targets **60 FPS** on battery and **120 FPS** with separate AC settings by default. You can set a target from **30 to 120 FPS**. The target guides power adjustments. You control frame caps through Steam or the game.
 
-The plugin reads frame times for the running Steam game directly through Gamescope’s `gamescope_control` interface, version 6 or later. It keeps frame data in memory only, summarizing it and clearing the queue once per second. The scheduler uses the median FPS of every three valid samples to decide whether to adjust TDP. Sampling continues with the performance overlay off.
+The plugin reads frame times for the running Steam game directly through Gamescope’s `gamescope_control` interface, version 6 or later. It keeps frame data in memory only, summarizing it and clearing the queue once per second. The scheduler normally uses the median FPS of three valid samples. It decides early when two consecutive samples are both at least 25% below target or both at least 25% above target. An isolated spike, stutter, or interrupted sample sequence cannot trigger this fast path. Sampling continues with the performance overlay off.
 
-- **When FPS is comfortably above target**, the plugin tries lowering TDP by 1 W at a time. If FPS drops below 97% of the reference rate, it restores the previous setting and waits 20 seconds before trying another reduction.
-- **When FPS falls short**, the plugin raises TDP in 1 W steps, up to 3 W per trial. If the gain is under 3% and FPS is still short of the target, it reverts to the original TDP and looks for a lower setting that sustains the measured rate. Repeated trials become less frequent when a game stays at a frame cap.
+The adjustment size depends on the relative error, `|measured FPS - target FPS| / target FPS`. All adjustments respect the active profile and hardware power limits:
+
+| FPS error | Adjustment size | Decision window |
+| --- | --- | --- |
+| Below 10% | 1 W | 3 valid samples |
+| 10% to below 25% | 2 W | 3 valid samples |
+| 25% to below 40% | 3 W | 2 consecutive large errors in the same direction suffice |
+| 40% or above | 5 W | 2 consecutive large errors in the same direction suffice |
+
+- **When FPS is comfortably above target**, the plugin tries lowering TDP by the step above. If FPS drops below 97% of the fixed reference rate, it restores the previous setting, waits 20 seconds, and retries with at most half the failed step, with a minimum of 1 W. A scene FPS change greater than 10% allows full steps again. Near target, adjustments remain at 1 W.
+- **When FPS falls short**, the plugin raises TDP by the step above. Each trial allows up to `max(3 W, initial step)`, so a 5 W increase must be verified in the next window before increasing power further. If the gain is under 3% and FPS is still short of the target, it reverts to the original TDP and tries saving 1 W at a time against the measured rate. This avoids continuing to raise power for capped games or other bottlenecks. Repeated probes wait progressively longer, from 45 seconds up to 300 seconds.
+- **When FPS drops sharply**, for example after a loading screen, two consecutive samples below half the target restore the profile’s starting TDP if the current limit is lower. If extra power has already failed to improve a stable frame rate, both samples must also fall below 90% of that rate. For five seconds after the restore succeeds, the plugin can raise TDP but pauses attempts to save power.
 - **After five seconds without valid frame data**, the plugin returns to the profile’s starting TDP. The automatic TDP status panel shows the current TDP and Gamescope FPS.
 
 Manual TDP polling periodically reapplies a fixed limit on devices that override it. Automatic mode samples FPS once per second regardless of the manual polling interval.

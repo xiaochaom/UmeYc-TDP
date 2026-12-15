@@ -68,10 +68,22 @@ class Trial:
   fps: float
 
 
+@dataclass(frozen=True)
+class SavingTrial:
+  watts: int
+  reference: float
+  fps: float
+
+
 class TdpScheduler:
   PROBE_WATTS = 3
+  MAX_STEP = 5
   MIN_GAIN = 0.03
   WINDOW = 3
+  FAST_WINDOW = 2
+  FAST_ERROR = 0.25
+  RECOVERY_RATIO = 0.5
+  RECOVERY_HOLD = 5
   RETRY_SECONDS = 45
   MAX_RETRY_SECONDS = 300
 
@@ -89,12 +101,16 @@ class TdpScheduler:
 
   def _reset_trials(self):
     self.probe = None
+    self.probe_limit = None
     self.plateau = None
     self.down_trial = None
+    self.down_step_limit = self.MAX_STEP
+    self.down_limit_fps = None
     self.retry_down = 0
     self.retry_up = 0
     self.retry_delay = self.RETRY_SECONDS
     self.pending = None
+    self.recovering = False
     self.samples.clear()
 
   def _remember_plateau(self, fps, now):
@@ -121,8 +137,27 @@ class TdpScheduler:
       return self.watts
     if self.pending is not None:
       return self.pending
+    # Allow a severe drop to span a window boundary. Ignore a known
+    # frame cap unless performance also falls below that plateau.
+    threshold = self.target * self.RECOVERY_RATIO
+    if self.plateau is not None:
+      threshold = min(threshold, self.plateau * 0.90)
+    if self.watts < self.start and sample.fps < threshold:
+      if self.samples and self.samples[-1].fps < threshold:
+        self._reset_trials()
+        self.recovering = True
+        self.pending = self.start
+        return self.pending
+      self.samples = self.samples[-1:] + [sample]
+      return self.watts
     self.samples.append(sample)
-    if len(self.samples) < self.WINDOW:
+    # Require consecutive samples in the same direction before taking the
+    # faster path. One loading stutter or FPS spike cannot trigger it.
+    fast = len(self.samples) >= self.FAST_WINDOW and (
+      all(s.fps <= self.target * (1 - self.FAST_ERROR) for s in self.samples) or
+      all(s.fps >= self.target * (1 + self.FAST_ERROR) for s in self.samples)
+    )
+    if len(self.samples) < self.WINDOW and not fast:
       return self.watts
     fps = median(s.fps for s in self.samples)
     low = median(s.low for s in self.samples)
@@ -133,24 +168,39 @@ class TdpScheduler:
       self.pending = result
     return result
 
+  def _step(self, fps):
+    error = abs(fps - self.target) / self.target
+    if error >= 0.40:
+      return self.MAX_STEP
+    if error >= 0.25:
+      return 3
+    if error >= 0.10:
+      return 2
+    return 1
+
   def _decide(self, fps, low, surplus, now):
     # Verify a saving against the original target or measured plateau. Keep
     # that reference fixed across steps so small losses cannot accumulate.
     if self.down_trial is not None:
       previous = self.down_trial
       self.down_trial = None
-      if fps < previous.fps * 0.97:
+      if fps < previous.reference * 0.97:
         self.retry_down = now + 20
+        # Retry a failed large saving more gently. A materially different
+        # scene can use the full step again after the rollback is measured.
+        self.down_step_limit = max(1, (previous.watts - self.watts) // 2)
+        self.down_limit_fps = previous.fps
         return previous.watts
 
+    step = self._step(fps)
     if self.probe is not None:
       base = self.probe
       if fps >= self.target * 0.98:
         self.probe = None
         self.retry_delay = self.RETRY_SECONDS
         self.retry_down = now + 6
-      elif self.watts < min(self.maximum, base.watts + self.PROBE_WATTS):
-        return self.watts + 1
+      elif self.watts < self.probe_limit:
+        return min(self.probe_limit, self.watts + step)
       else:
         self.probe = None
         if fps < base.fps * (1 + self.MIN_GAIN):
@@ -169,23 +219,33 @@ class TdpScheduler:
     if self.plateau is None and fps < self.target * 0.97:
       if self.watts < self.maximum:
         self.probe = Trial(self.watts, fps)
-        return self.watts + 1
+        # A large step is verified as a single trial before spending more.
+        self.probe_limit = min(self.maximum, self.watts + max(self.PROBE_WATTS, step))
+        return min(self.probe_limit, self.watts + step)
       # Already at the power ceiling. Try saving against the current FPS.
       self._remember_plateau(fps, now)
 
     reference = self.plateau or self.target
     if self.watts <= self.minimum or now < self.retry_down:
       return self.watts
+    if self.down_limit_fps is not None and abs(fps - self.down_limit_fps) > self.down_limit_fps * 0.10:
+      self.down_step_limit = self.MAX_STEP
+      self.down_limit_fps = None
     # A one-second 1% low can be a single slow frame. Once a probe has
     # established a plateau, use the next window to verify the saving.
     if surplus or (fps >= reference * 0.99 and (self.plateau is not None or low >= reference * 0.75)):
-      self.down_trial = Trial(self.watts, reference)
-      return self.watts - 1
+      self.down_trial = SavingTrial(self.watts, reference, fps)
+      # Being far below an unreachable target is not power headroom.
+      saving_step = step if fps > self.target else 1
+      return max(self.minimum, self.watts - min(saving_step, self.down_step_limit))
     return self.watts
 
   def applied(self, watts, now):
     if self.pending != watts:
       self._reset_trials()
+    if self.recovering:
+      self.retry_down = now + self.RECOVERY_HOLD
+      self.recovering = False
     self.pending = None
     self.watts = watts
     self.samples.clear()
