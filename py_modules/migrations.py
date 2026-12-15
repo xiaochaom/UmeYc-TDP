@@ -51,7 +51,7 @@ def normalize_manual_tdp_profiles():
     if type(watts) in (int, float) and 50 < watts < float('inf'):
       updates[game_id] = {'tdp': 50}
       if 'acTdp' not in profile:
-        updates[game_id].update(acTdp=min(120, round(watts)), acTdpEnabled=False)
+        updates[game_id]['acTdp'] = min(120, round(watts))
   if updates:
     merge_tdp_profiles(updates)
 

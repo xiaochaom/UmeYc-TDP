@@ -11,6 +11,7 @@ AUTO_BATTERY_MAX = 35
 AUTO_AC_MAX = 55
 AUTO_START = 25
 DEFAULT_FPS = 60
+DEFAULT_AC_FPS = 120
 
 
 def bounded(value, default, minimum, maximum):
@@ -31,10 +32,10 @@ def auto_settings(profile, on_ac_power, hardware_bounds):
   limit = AUTO_BATTERY_MAX
   minimum, start, maximum = auto_tdp_range(profile, 'auto', limit, AUTO_START)
   target = bounded(profile.get('autoTargetFps'), DEFAULT_FPS, 30, 120)
-  if on_ac_power and profile.get('autoAcEnabled') is True:
+  if on_ac_power and profile.get('autoAcEnabled', True) is True:
     limit = AUTO_AC_MAX
     minimum, start, maximum = auto_tdp_range(profile, 'autoAc', limit, start)
-    target = bounded(profile.get('autoAcTargetFps'), target, 30, 120)
+    target = bounded(profile.get('autoAcTargetFps'), DEFAULT_AC_FPS, 30, 120)
 
   hardware_min, hardware_max = hardware_bounds
   hardware_min = min(hardware_min, limit)

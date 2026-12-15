@@ -100,7 +100,7 @@ def get_profile_tdp(tdp_profile, on_ac_power):
   if not _valid_tdp(battery_tdp):
     battery_tdp = 12
   ac_tdp = tdp_profile.get('acTdp')
-  if on_ac_power and tdp_profile.get('acTdpEnabled') is True and _valid_tdp(ac_tdp):
+  if on_ac_power and tdp_profile.get('acTdpEnabled', True) is True and _valid_tdp(ac_tdp):
     return max(5, min(120, round(ac_tdp)))
   return max(5, min(50, round(battery_tdp)))
 

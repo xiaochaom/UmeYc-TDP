@@ -1,6 +1,19 @@
 import unittest
 
-from py_modules.tdp_scheduler import FrameSample, TdpScheduler
+from py_modules.tdp_scheduler import FrameSample, TdpScheduler, auto_settings
+
+
+class AutoSettingsTest(unittest.TestCase):
+  def test_targets_by_power_source(self):
+    bounds = (5, 80)
+    self.assertEqual(auto_settings({}, False, bounds).target, 60)
+    self.assertEqual(auto_settings({}, True, bounds).target, 120)
+    profile = {'autoTargetFps': 45}
+    self.assertEqual(auto_settings(profile, True, bounds).target, 120)
+    profile['autoAcTargetFps'] = 90
+    self.assertEqual(auto_settings(profile, True, bounds).target, 90)
+    profile['autoAcEnabled'] = False
+    self.assertEqual(auto_settings(profile, True, bounds).target, 45)
 
 
 class SchedulerTest(unittest.TestCase):

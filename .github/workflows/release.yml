@@ -88,21 +88,17 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: UmeYc-TDP ${{ github.ref_name }}
           body: |
-            下载 `UmeYc-TDP.zip`，通过 Decky Loader 从 ZIP 安装。使用前请停用其他工具的 TDP 控制。
+            自动和手动模式现在都默认开启独立插电功耗。自动模式的默认目标为电池 **60 FPS**、插电 **120 FPS**。升级后会保留已保存的开关和自定义目标帧率。
 
-            - 支持全局和单游戏档案，可为电池和插电分别设置自动或手动功耗参数。
-            - 自动模式通过 Gamescope 在内存中采样，默认以 25 W 起步，目标 60 FPS，支持 30–120 FPS。游戏锁帧时会根据实测收益回退功耗。
-            - 自动模式支持电池 5–35 W、独立插电 5–55 W，手动模式支持电池 5–50 W、独立插电 5–120 W。实际范围受设备限制。
+            下载 `UmeYc-TDP.zip`，通过 Decky Loader 从 ZIP 安装或更新。
 
-            Install `UmeYc-TDP.zip` through Decky Loader. Disable other TDP controllers first.
+            Separate AC settings now default to on in both automatic and manual modes. Automatic mode targets **60 FPS** on battery and **120 FPS** on AC by default. The update preserves saved switch settings and custom FPS targets.
 
-            - Global and per-game profiles with separate battery and AC settings for automatic and manual modes.
-            - Automatic TDP uses in-memory Gamescope samples and backs off when extra power provides little FPS gain. Defaults are 25 W and 60 FPS, with targets from 30 to 120 FPS.
-            - Automatic ranges are 5–35 W on battery and 5–55 W on AC. Manual ranges are 5–50 W and 5–120 W, subject to device limits.
+            Download `UmeYc-TDP.zip` and install or update it through Decky Loader.
 
             [中文](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md) · [English](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.en.md) · [Upstream SimpleDeckyTDP](https://github.com/aarron-lee/SimpleDeckyTDP)
           fail_on_unmatched_files: true
-          draft: ${{ github.ref_name != 'v1.1.0' }}
+          draft: ${{ github.ref_name != 'v1.1.1' }}
           prerelease: ${{ contains(github.ref_name, '-') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

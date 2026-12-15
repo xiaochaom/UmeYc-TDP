@@ -142,8 +142,8 @@ const AutomaticTdp = () => {
   const battery = tdpRange(tdpProfile.autoMinTdp, tdpProfile.autoTdp, tdpProfile.autoMaxTdp, AUTO_BATTERY_TDP_MAX, 25);
   const batteryFps = bounded(tdpProfile.autoTargetFps, 60, 30, 120);
   const ac = tdpRange(tdpProfile.autoAcMinTdp, tdpProfile.autoAcTdp, tdpProfile.autoAcMaxTdp, AUTO_AC_TDP_MAX, battery[1]);
-  const acFps = bounded(tdpProfile.autoAcTargetFps, batteryFps, 30, 120);
-  const acEnabled = tdpProfile.autoAcEnabled === true;
+  const acFps = bounded(tdpProfile.autoAcTargetFps, 120, 30, 120);
+  const acEnabled = tdpProfile.autoAcEnabled ?? true;
   const [status, setStatus] = useState<Awaited<ReturnType<typeof getAutoTdpStatus>>>();
 
   useEffect(() => {

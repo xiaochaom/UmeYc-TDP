@@ -124,6 +124,9 @@ const initialState: SettingsState = {
     default: {
       tdp: DEFAULT_START_TDP,
       tdpMode: "auto",
+      acTdpEnabled: true,
+      autoAcEnabled: true,
+      autoAcTargetFps: 120,
       cpuBoost: false,
       smt: true,
       gpuMode: GpuModes.BALANCE,
@@ -149,7 +152,15 @@ export const settingsSlice = createSlice({
       >>>,
     ) => {
       const id = state.enableTdpProfiles ? state.currentGameId : "default";
-      Object.assign(state.tdpProfiles[id], action.payload);
+      const profile = state.tdpProfiles[id];
+      // Snapshot inherited AC values before the first battery edit.
+      if (action.payload.tdp !== undefined && profile.acTdpEnabled !== false) {
+        profile.acTdp ??= profile.tdp ?? state.tdpProfiles.default.tdp;
+      }
+      if (action.payload.autoTdp !== undefined && profile.autoAcEnabled !== false) {
+        profile.autoAcTdp ??= profile.autoTdp ?? 25;
+      }
+      Object.assign(profile, action.payload);
     },
     updateMinTdp: (state, action: PayloadAction<number>) => {
       state.minTdp = action.payload;
@@ -474,7 +485,7 @@ export const getCurrentTdpInfoSelector = (state: RootState) => {
     ? Math.max(MIN_PROFILE_TDP, Math.min(AC_TDP_MAX, Math.round(savedAcTdp)))
     : tdp;
   const displayName = settings.gameDisplayNames[activeGameId] ?? "";
-  return { id: activeGameId, tdp, acTdp, acTdpEnabled: activeTdpProfile.acTdpEnabled === true, displayName };
+  return { id: activeGameId, tdp, acTdp, acTdpEnabled: activeTdpProfile.acTdpEnabled ?? true, displayName };
 };
 
 // GPU selectors

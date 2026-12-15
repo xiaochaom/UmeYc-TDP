@@ -16,12 +16,12 @@ UmeYc-TDP is a Decky Loader plugin for SteamOS and other Linux handhelds. You ca
 Device and firmware limits apply. The wattage in the panel is the TDP set by the plugin. Total system power also includes the display, memory, and other components.
 
 - **Global and per-game profiles.** The global profile applies by default. Enable per-game profiles to save settings for the current game. Each profile stores automatic and manual settings separately.
-- **Battery and AC power.** Every profile has a battery configuration. Each mode has its own **Enable separate plugged-in TDP** switch, which defaults to off. With the switch off, the battery settings also apply on AC power, including the FPS target and power range in automatic mode.
+- **Battery and AC power.** Every profile has a battery configuration. Each mode has its own **Enable separate plugged-in TDP** switch, which defaults to on. With the switch off, the battery settings also apply on AC power, including the FPS target and power range in automatic mode.
 - **Hardware controls.** Depending on the device and driver, the panel also offers CPU governor, Energy Performance Preference (EPP), CPU Boost, SMT, and GPU frequency controls.
 
 ## Automatic TDP
 
-Automatic mode starts at **25 W** and targets **60 FPS** by default. You can set a target from **30 to 120 FPS**. The target guides power adjustments. You control frame caps through Steam or the game.
+Automatic mode starts at **25 W** and targets **60 FPS** on battery and **120 FPS** with separate AC settings by default. You can set a target from **30 to 120 FPS**. The target guides power adjustments. You control frame caps through Steam or the game.
 
 The plugin reads frame times for the running Steam game directly through Gamescope’s `gamescope_control` interface, version 6 or later. It keeps frame data in memory only, summarizing it and clearing the queue once per second. The scheduler uses the median FPS of every three valid samples to decide whether to adjust TDP. Sampling continues with the performance overlay off.
 
