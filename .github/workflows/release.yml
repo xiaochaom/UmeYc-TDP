@@ -88,25 +88,23 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: UmeYc-TDP ${{ github.ref_name }}
           body: |
-            **自动功耗调节提速**
+            **Steam 主界面自动节能**
 
-            - 帧率偏差越大，升降功耗越快。常规步幅为 1、2、3 或 5 W。连续两次采样同向偏离目标至少 25% 时提前调整。
-            - 从加载画面进入游戏后，如果功耗低于起始值，且连续两次采样低于目标帧率的一半，直接恢复到起始功耗。恢复后 5 秒内暂停试降，仍可继续升功耗。已识别锁帧时，帧率还需低于实测稳定值的 90%。
-            - 大步降功耗导致帧率跌破参考值的 97% 时恢复上一档，等待 20 秒后以更小步幅重试。
+            - 退出游戏后，插电和电池供电都以 60 FPS 为菜单调度目标。TDP 从 10 W 起步，在 5–20 W 内调节，实际范围受设备限制。菜单帧率可以超过 60 FPS。
+            - 菜单静止时跳过掉帧加速逻辑。启动游戏后自动恢复游戏档案，游戏中打开快捷菜单时继续使用该档案。
 
             下载 `UmeYc-TDP.zip`，通过 Decky Loader 从 ZIP 安装或更新。
 
-            **Faster automatic TDP adjustments**
+            **Automatic TDP for the Steam menu**
 
-            - TDP rises and falls in steps of 1, 2, 3 or 5 W depending on the FPS gap. Two consecutive samples at least 25% off target in the same direction trigger an early decision.
-            - When TDP is below the starting limit, two consecutive samples below half the target FPS restore that limit. Further increases remain available while reductions pause for five seconds. At a detected frame cap, FPS must also fall below 90% of the measured plateau.
-            - If a large reduction drops FPS below 97% of the reference, the plugin restores the previous limit and waits 20 seconds before retrying with a smaller step.
+            - After you exit a game, the Steam menu targets 60 FPS on both battery and AC power. TDP starts at 10 W and adjusts within 5–20 W, subject to device limits. Menu FPS can exceed 60.
+            - Static menus skip the rapid recovery boost. Launching a game restores its profile, which stays active when you open the Quick Access menu in a game.
 
-            Download `UmeYc-TDP.zip` and install or update it through Decky Loader.
+            Install or update `UmeYc-TDP.zip` through Decky Loader.
 
             [中文](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md) · [English](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.en.md) · [Upstream SimpleDeckyTDP](https://github.com/aarron-lee/SimpleDeckyTDP)
           fail_on_unmatched_files: true
-          draft: ${{ github.ref_name != 'v1.1.3' }}
+          draft: ${{ github.ref_name != 'v1.1.4' }}
           prerelease: ${{ contains(github.ref_name, '-') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

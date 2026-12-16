@@ -1,6 +1,8 @@
 import unittest
 
-from py_modules.tdp_scheduler import FrameSample, TdpScheduler, auto_settings, is_auto_mode
+from py_modules.tdp_scheduler import (
+  DesktopScheduler, FrameSample, TdpScheduler, auto_settings, desktop_settings, is_auto_mode,
+)
 
 
 class AutoSettingsTest(unittest.TestCase):
@@ -20,6 +22,34 @@ class AutoSettingsTest(unittest.TestCase):
     self.assertEqual(auto_settings(profile, True, bounds).target, 90)
     profile['autoAcEnabled'] = False
     self.assertEqual(auto_settings(profile, True, bounds).target, 45)
+
+
+class DesktopSchedulerTest(unittest.TestCase):
+  def setUp(self):
+    settings = desktop_settings((5, 55))
+    self.scheduler = DesktopScheduler(settings.start, settings.target, settings.minimum, settings.maximum, now=0)
+    self.now = 0
+
+  def tick(self, fps):
+    self.now += 1
+    sample = FrameSample(fps, fps, None) if fps is not None else None
+    watts = self.scheduler.update(sample, self.now)
+    if watts != self.scheduler.watts:
+      self.scheduler.applied(watts, self.now)
+    return watts
+
+  def test_menu_headroom_and_sparse_frames(self):
+    self.assertEqual(self.scheduler.target, 60)
+    self.assertEqual([self.tick(119.7) for _ in range(6)], [10, 5, 5, 5, 5, 5])
+    for fps in [None, 8, 12] * 5:
+      self.assertEqual(self.tick(fps), 5)
+    self.assertGreater(self.tick(40) + self.tick(40), 10)
+
+  def test_desktop_bounds_and_game_targets(self):
+    self.assertEqual(self.scheduler.maximum, 20)
+    self.assertEqual(desktop_settings((5, 8)).start, 8)
+    self.assertEqual(desktop_settings((12, 15)).start, 12)
+    self.assertEqual(auto_settings({}, True, (5, 55)).target, 120)
 
 
 class SchedulerTest(unittest.TestCase):

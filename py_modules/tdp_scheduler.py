@@ -12,6 +12,8 @@ AUTO_AC_MAX = 55
 AUTO_START = 25
 DEFAULT_FPS = 60
 DEFAULT_AC_FPS = 120
+STEAM_UI_APP_ID = 769
+DESKTOP_MAX = 20
 
 
 def bounded(value, default, minimum, maximum):
@@ -30,6 +32,12 @@ class AutoSettings:
 
 def is_auto_mode(profile):
   return profile.get('tdpMode') != 'manual'
+
+
+def desktop_settings(hardware_bounds):
+  minimum, maximum = hardware_bounds
+  maximum = max(minimum, min(maximum, DESKTOP_MAX))
+  return AutoSettings(max(minimum, min(10, maximum)), DEFAULT_FPS, minimum, maximum)
 
 
 def auto_settings(profile, on_ac_power, hardware_bounds):
@@ -250,3 +258,17 @@ class TdpScheduler:
     self.watts = watts
     self.samples.clear()
     self.hold_until = now + 1
+
+
+class DesktopScheduler(TdpScheduler):
+  # Steam stops drawing static menus. Sparse presents are not a sustained
+  # rendering workload and should not trigger the game's recovery boost.
+  def update(self, sample, now):
+    if sample is None or not isfinite(sample.fps) or sample.fps < self.target / 2:
+      self.samples.clear()
+      if now - self.last_sample >= 5:
+        self.telemetry_live = False
+        self._reset_trials()
+        return min(self.watts, self.start)
+      return self.watts
+    return super().update(sample, now)

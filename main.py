@@ -20,7 +20,7 @@ from devices import lenovo
 import charge_limit
 import i18n
 from frame_telemetry import GamescopeTelemetry
-from tdp_scheduler import TdpScheduler, is_auto_mode
+from tdp_scheduler import DESKTOP_MAX, STEAM_UI_APP_ID, DesktopScheduler, TdpScheduler, desktop_settings, is_auto_mode
 
 class Plugin:
   _current_game_id = 'default'
@@ -204,7 +204,7 @@ class Plugin:
     self._stop_auto()
     if not advanced_options.get_setting(advanced_options.DefaultSettings.FORCE_DISABLE_TDP_ON_RESUME.value):
       profile = get_active_tdp_profile(self._current_game_id)
-      if is_auto_mode(profile):
+      if self._running_app_id == 'default' or is_auto_mode(profile):
         self._apply_profile_tdp(profile)
     decky_plugin.logger.info(f'main#on_resume complete')
 
@@ -264,7 +264,7 @@ class Plugin:
     max_tdp = settings.get('maxTdp')
     if (max_tdp and max_tdp > 10):
       profile = get_active_tdp_profile(self._current_game_id)
-      if not is_auto_mode(profile) and not self._suspended:
+      if self._running_app_id != 'default' and not is_auto_mode(profile) and not self._suspended:
         watts = plugin_utils.get_profile_tdp({**profile, 'tdp': max_tdp, 'acTdp': max_tdp}, ac_power.get_ac_power_status())
         self._write_tdp(watts)
 
@@ -291,18 +291,23 @@ class Plugin:
       return
     if on_ac_power is None:
       on_ac_power = bool(ac_power.get_ac_power_status())
-    if not is_auto_mode(profile):
+    desktop = self._running_app_id == 'default'
+    if not desktop and not is_auto_mode(profile):
       self._stop_auto()
       watts = plugin_utils.get_profile_tdp(profile, on_ac_power)
     else:
-      settings = plugin_utils.get_auto_profile_settings(profile, on_ac_power)
-      key = (self._running_app_id, self._current_game_id, on_ac_power, settings)
+      if desktop:
+        settings = desktop_settings(cpu_utils.get_auto_tdp_bounds(DESKTOP_MAX))
+      else:
+        settings = plugin_utils.get_auto_profile_settings(profile, on_ac_power)
+      key = (self._running_app_id, self._current_game_id, None if desktop else on_ac_power, settings)
       if self._auto_key != key:
         self._stop_auto()
         self._auto_key = key
-        self._auto_scheduler = TdpScheduler(settings.start, settings.target, settings.minimum, settings.maximum)
-        if self._running_app_id != 'default':
-          self._auto_task = asyncio.create_task(self._run_auto(self._auto_scheduler, self._running_app_id, on_ac_power))
+        scheduler_type = DesktopScheduler if desktop else TdpScheduler
+        self._auto_scheduler = scheduler_type(settings.start, settings.target, settings.minimum, settings.maximum)
+        app_id = STEAM_UI_APP_ID if desktop else self._running_app_id
+        self._auto_task = asyncio.create_task(self._run_auto(self._auto_scheduler, app_id, on_ac_power))
       watts = self._auto_scheduler.watts
     if watts != self._applied_watts or (reapply and self._auto_scheduler is None):
       self._write_tdp(watts)
@@ -326,7 +331,7 @@ class Plugin:
         watts = scheduler.update(sample, now)
         if watts != self._applied_watts:
           current_power = bool(ac_power.get_ac_power_status())
-          if current_power != on_ac_power:
+          if app_id != STEAM_UI_APP_ID and current_power != on_ac_power:
             self._apply_profile_tdp(get_active_tdp_profile(self._current_game_id), current_power)
             return
           if self._write_tdp(watts):

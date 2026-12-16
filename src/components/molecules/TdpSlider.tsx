@@ -192,8 +192,9 @@ const AutomaticTdp = () => {
       </>}
       <DeckyRow>
         <DeckyField label={t('AUTO_TDP_STATUS', 'Automatic TDP status')} description={
-          status?.fps != null ? `Gamescope · ${status.fps} FPS` : status?.appId === "default"
-            ? t('AUTO_TDP_IDLE', 'Waiting for a game') : t('AUTO_TDP_WAITING', 'Waiting for game frames from Gamescope')
+          status?.appId === "default" && status.watts != null
+            ? `${t('AUTO_TDP_DESKTOP', 'Steam menu · Target 60 FPS')} · ${status.fps ?? '—'} FPS`
+            : status?.fps != null ? `Gamescope · ${status.fps} FPS` : t('AUTO_TDP_WAITING', 'Waiting for game frames from Gamescope')
         }>
           {status?.watts == null ? "—" : `${status.watts} W`}
         </DeckyField>

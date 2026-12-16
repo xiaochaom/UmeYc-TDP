@@ -32,6 +32,7 @@
   "AUTO_TDP_AC_RANGE": "Plugged-in TDP range",
   "AUTO_TDP_MIN": "Minimum",
   "AUTO_TDP_START": "Starting",
+  "AUTO_TDP_DESKTOP": "Steam menu · Target 60 FPS",
   "AUTO_TDP_MAX": "Maximum",
   "AUTO_TDP_ADJUST": "Adjust",
   "AUTO_TDP_DONE": "Done",

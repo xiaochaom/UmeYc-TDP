@@ -43,6 +43,12 @@ The adjustment size depends on the relative error, `|measured FPS - target FPS| 
 
 Manual TDP polling periodically reapplies a fixed limit on devices that override it. Automatic mode samples FPS once per second regardless of the manual polling interval.
 
+## Steam menu power management
+
+With TDP control enabled, the plugin switches to a dedicated policy when you exit a game and return to the Steam menu. On both battery and AC power, it targets **60 FPS** and starts at **10 W**. It adjusts TDP within **5–20 W**, subject to device limits. When the menu runs comfortably above target, the plugin tries lowering TDP. Frame rates can still exceed 60 FPS at the minimum TDP.
+
+Sparse frames from a static menu skip the rapid recovery boost. Launching a game restores its automatic or manual profile. That profile stays active when you open the Quick Access menu in a game.
+
 ## Installation and updates
 
 1. Install Decky Loader on your handheld. Disable TDP control in other power management tools to prevent conflicting writes. [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)

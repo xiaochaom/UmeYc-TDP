@@ -43,7 +43,7 @@
   "AUTO_TDP_AC_FPS": "插电目标帧率",
   "AUTO_TDP_STATUS": "自动功耗状态",
   "AUTO_TDP_SAMPLING": "正在根据游戏帧率调节",
-  "AUTO_TDP_IDLE": "等待游戏启动",
+  "AUTO_TDP_DESKTOP": "Steam 菜单 · 目标 60 FPS",
   "AUTO_TDP_WAITING": "等待 Gamescope 返回当前游戏帧数据",
   "AC_TDP_LABEL": "插电功耗 (W)",
   "AC_TDP_ENABLE": "启用独立插电功耗",
