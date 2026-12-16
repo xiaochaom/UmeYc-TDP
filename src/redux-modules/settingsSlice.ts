@@ -93,6 +93,8 @@ interface GpuState {
 
 export interface SettingsState extends TdpRangeState, PollState, GpuState {
   initialLoad: boolean;
+  desktopTdp: number;
+  desktopBounds: [number, number];
   tdpProfiles: TdpProfiles;
   previousGameId: string | undefined;
   currentGameId: string;
@@ -119,6 +121,8 @@ const initialState: SettingsState = {
   minTdp: MIN_TDP_RANGE,
   maxTdp: DEFAULT_MAX_TDP_FALLBACK,
   initialLoad: true,
+  desktopTdp: 20,
+  desktopBounds: [MIN_PROFILE_TDP, 40],
   enableTdpProfiles: false,
   tdpProfiles: {
     default: {
@@ -144,6 +148,9 @@ export const settingsSlice = createSlice({
   name: "settings",
   initialState,
   reducers: {
+    updateDesktopTdp: (state, action: PayloadAction<number>) => {
+      state.desktopTdp = action.payload;
+    },
     updateProfileTdp: (
       state,
       action: PayloadAction<Partial<Pick<TdpProfile,
@@ -236,6 +243,9 @@ export const settingsSlice = createSlice({
         advanced,
       } = action.payload;
       state.initialLoad = false;
+      state.desktopBounds = action.payload.desktopBounds ?? initialState.desktopBounds;
+      const [desktopMin, desktopMax] = state.desktopBounds;
+      state.desktopTdp = Math.max(desktopMin, Math.min(desktopMax, action.payload.desktopTdp ?? initialState.desktopTdp));
       state.cpuVendor = cpuVendor;
       state.systemLanguage = systemLanguage;
       if (advanced) {
@@ -401,6 +411,8 @@ export const gpuControlEnabledSelector = (state: RootState) => {
 };
 
 // tdp range selectors
+export const desktopTdpSelector = (state: RootState) => state.settings.desktopTdp;
+export const desktopBoundsSelector = (state: RootState) => state.settings.desktopBounds;
 export const minTdpSelector = (state: RootState) => state.settings.minTdp;
 export const maxTdpSelector = (state: RootState) => state.settings.maxTdp;
 export const tdpRangeSelector = (state: RootState) => [
@@ -667,6 +679,7 @@ function handleSteamDeckAdvancedOptions(
 
 // Action creators are generated for each case reducer function
 export const {
+  updateDesktopTdp,
   updateMinTdp,
   updateMaxTdp,
   updateInitialLoad,

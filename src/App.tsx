@@ -1,5 +1,5 @@
 import { FC, memo } from "react";
-import { TdpSlider } from "./components/molecules/TdpSlider";
+import { DesktopTdpSlider, TdpSlider } from "./components/molecules/TdpSlider";
 import { PollTdp } from "./components/molecules/PollTdp";
 import { store } from "./redux-modules/store";
 import { Provider } from "react-redux";
@@ -32,6 +32,7 @@ const App: FC = memo(({}) => {
         <>
           <DeckySection>
             <TdpProfiles isDesktop={isDesktop} />
+            {tdpControlEnabled && <DesktopTdpSlider />}
             {tdpControlEnabled && <TdpSlider />}
             {gpuControlEnabled && <Gpu />}
           </DeckySection>

@@ -12,8 +12,8 @@ AUTO_AC_MAX = 55
 AUTO_START = 25
 DEFAULT_FPS = 60
 DEFAULT_AC_FPS = 120
-STEAM_UI_APP_ID = 769
-DESKTOP_MAX = 20
+DESKTOP_MAX = 40
+DEFAULT_DESKTOP_TDP = 20
 
 
 def bounded(value, default, minimum, maximum):
@@ -34,10 +34,10 @@ def is_auto_mode(profile):
   return profile.get('tdpMode') != 'manual'
 
 
-def desktop_settings(hardware_bounds):
+def desktop_tdp(value, hardware_bounds):
   minimum, maximum = hardware_bounds
   maximum = max(minimum, min(maximum, DESKTOP_MAX))
-  return AutoSettings(max(minimum, min(10, maximum)), DEFAULT_FPS, minimum, maximum)
+  return bounded(value, DEFAULT_DESKTOP_TDP, minimum, maximum)
 
 
 def auto_settings(profile, on_ac_power, hardware_bounds):
@@ -76,26 +76,20 @@ class Trial:
   fps: float
 
 
-@dataclass(frozen=True)
-class SavingTrial:
-  watts: int
-  reference: float
-  fps: float
-
-
 class TdpScheduler:
   PROBE_WATTS = 3
   MAX_STEP = 5
   MIN_GAIN = 0.03
   WINDOW = 3
+  DOWN_WINDOW = 5
+  STARTUP_SECONDS = 60
   FAST_WINDOW = 2
   FAST_ERROR = 0.25
   RECOVERY_RATIO = 0.5
-  RECOVERY_HOLD = 5
   RETRY_SECONDS = 45
   MAX_RETRY_SECONDS = 300
 
-  def __init__(self, start, target, minimum, maximum, now=None):
+  def __init__(self, start, target, minimum, maximum, now=None, *, previous=None, unplugged=False):
     self.minimum = minimum
     self.maximum = maximum
     self.start = max(minimum, min(maximum, start))
@@ -105,6 +99,12 @@ class TdpScheduler:
     self.hold_until = self.last_sample + 1
     self.telemetry_live = False
     self.samples = []
+    self.startup_until = self.last_sample + self.STARTUP_SECONDS
+    self.next_down = self.last_sample + self.DOWN_WINDOW
+    if previous is not None:
+      self.startup_until = previous.startup_until
+      if not unplugged:
+        self.watts = min(maximum, max(self.start, previous.watts))
     self._reset_trials()
 
   def _reset_trials(self):
@@ -112,26 +112,28 @@ class TdpScheduler:
     self.probe_limit = None
     self.plateau = None
     self.down_trial = None
-    self.down_step_limit = self.MAX_STEP
-    self.down_limit_fps = None
+    self.stable_samples = 0
     self.retry_down = 0
     self.retry_up = 0
     self.retry_delay = self.RETRY_SECONDS
     self.pending = None
-    self.recovering = False
     self.samples.clear()
 
   def _remember_plateau(self, fps, now):
     self.plateau = fps
+    self.stable_samples = 0
     self.retry_up = now + self.retry_delay
     self.retry_delay = min(self.MAX_RETRY_SECONDS, self.retry_delay * 2)
 
   def update(self, sample, now):
     if sample is None or not isfinite(sample.fps) or sample.fps <= 0:
       self.samples.clear()
+      self.stable_samples = 0
       if now - self.last_sample >= 5:
         self.telemetry_live = False
         self._reset_trials()
+        if self.watts > self.start:
+          return self.watts - 1 if now >= self.next_down else self.watts
         return self.start
       return self.watts
 
@@ -139,12 +141,23 @@ class TdpScheduler:
       self._reset_trials()
     elif now - self.last_sample > 2:
       self.samples.clear()
+      self.stable_samples = 0
     self.last_sample = now
     self.telemetry_live = True
     if now < self.hold_until:
       return self.watts
+    if self.pending is not None and self.pending < self.watts:
+      # An unapplied saving needs fresh confirmation after a write failure.
+      self.pending = None
+      self.down_trial = None
+      self.stable_samples = 0
     if self.pending is not None:
       return self.pending
+    reference = self.plateau or self.target
+    stable = sample.fps >= reference * 0.99 and (
+      self.plateau is not None or sample.fps >= self.target * 1.05 or sample.low >= reference * 0.75
+    )
+    self.stable_samples = self.stable_samples + 1 if stable else 0
     # Allow a severe drop to span a window boundary. Ignore a known
     # frame cap unless performance also falls below that plateau.
     threshold = self.target * self.RECOVERY_RATIO
@@ -153,25 +166,22 @@ class TdpScheduler:
     if self.watts < self.start and sample.fps < threshold:
       if self.samples and self.samples[-1].fps < threshold:
         self._reset_trials()
-        self.recovering = True
         self.pending = self.start
         return self.pending
       self.samples = self.samples[-1:] + [sample]
       return self.watts
     self.samples.append(sample)
-    # Require consecutive samples in the same direction before taking the
-    # faster path. One loading stutter or FPS spike cannot trigger it.
-    fast = len(self.samples) >= self.FAST_WINDOW and (
-      all(s.fps <= self.target * (1 - self.FAST_ERROR) for s in self.samples) or
-      all(s.fps >= self.target * (1 + self.FAST_ERROR) for s in self.samples)
+    fast_up = len(self.samples) >= self.FAST_WINDOW and all(
+      s.fps <= self.target * (1 - self.FAST_ERROR) for s in self.samples[-self.FAST_WINDOW:]
     )
-    if len(self.samples) < self.WINDOW and not fast:
+    can_save = self.stable_samples >= self.DOWN_WINDOW and now >= max(self.next_down, self.retry_down)
+    if len(self.samples) < self.WINDOW and not fast_up and not can_save:
       return self.watts
+    if fast_up:
+      self.samples = self.samples[-self.FAST_WINDOW:]
     fps = median(s.fps for s in self.samples)
-    low = median(s.low for s in self.samples)
-    surplus = all(s.fps >= self.target * 1.05 for s in self.samples)
     self.samples.clear()
-    result = self._decide(fps, low, surplus, now)
+    result = self._decide(fps, now)
     if result != self.watts:
       self.pending = result
     return result
@@ -186,18 +196,14 @@ class TdpScheduler:
       return 2
     return 1
 
-  def _decide(self, fps, low, surplus, now):
+  def _decide(self, fps, now):
     # Verify a saving against the original target or measured plateau. Keep
     # that reference fixed across steps so small losses cannot accumulate.
     if self.down_trial is not None:
       previous = self.down_trial
       self.down_trial = None
-      if fps < previous.reference * 0.97:
+      if fps < previous.fps * 0.97:
         self.retry_down = now + 20
-        # Retry a failed large saving more gently. A materially different
-        # scene can use the full step again after the rollback is measured.
-        self.down_step_limit = max(1, (previous.watts - self.watts) // 2)
-        self.down_limit_fps = previous.fps
         return previous.watts
 
     step = self._step(fps)
@@ -213,13 +219,15 @@ class TdpScheduler:
         self.probe = None
         if fps < base.fps * (1 + self.MIN_GAIN):
           self._remember_plateau(base.fps, now)
-          return base.watts
+          # Unwind a failed probe through the normal 1 W saving path.
+          return self.watts
         self.retry_delay = self.RETRY_SECONDS
 
     # Back off repeated probes at the same FPS, but react to a changed scene.
     if self.plateau is not None:
       if fps < self.plateau * 0.97 or fps > self.plateau * 1.05:
         self.plateau = None
+        self.stable_samples = 0
         self.retry_delay = self.RETRY_SECONDS
       elif now >= self.retry_up:
         self.plateau = None
@@ -234,41 +242,20 @@ class TdpScheduler:
       self._remember_plateau(fps, now)
 
     reference = self.plateau or self.target
-    if self.watts <= self.minimum or now < self.retry_down:
+    floor = self.start if now < self.startup_until else self.minimum
+    if self.watts <= floor or now < max(self.retry_down, self.next_down):
       return self.watts
-    if self.down_limit_fps is not None and abs(fps - self.down_limit_fps) > self.down_limit_fps * 0.10:
-      self.down_step_limit = self.MAX_STEP
-      self.down_limit_fps = None
-    # A one-second 1% low can be a single slow frame. Once a probe has
-    # established a plateau, use the next window to verify the saving.
-    if surplus or (fps >= reference * 0.99 and (self.plateau is not None or low >= reference * 0.75)):
-      self.down_trial = SavingTrial(self.watts, reference, fps)
-      # Being far below an unreachable target is not power headroom.
-      saving_step = step if fps > self.target else 1
-      return max(self.minimum, self.watts - min(saving_step, self.down_step_limit))
-    return self.watts
+    if self.stable_samples < self.DOWN_WINDOW:
+      return self.watts
+    self.down_trial = Trial(self.watts, reference)
+    return self.watts - 1
 
   def applied(self, watts, now):
     if self.pending != watts:
       self._reset_trials()
-    if self.recovering:
-      self.retry_down = now + self.RECOVERY_HOLD
-      self.recovering = False
+    self.next_down = now + self.DOWN_WINDOW
+    self.stable_samples = 0
     self.pending = None
     self.watts = watts
     self.samples.clear()
     self.hold_until = now + 1
-
-
-class DesktopScheduler(TdpScheduler):
-  # Steam stops drawing static menus. Sparse presents are not a sustained
-  # rendering workload and should not trigger the game's recovery boost.
-  def update(self, sample, now):
-    if sample is None or not isfinite(sample.fps) or sample.fps < self.target / 2:
-      self.samples.clear()
-      if now - self.last_sample >= 5:
-        self.telemetry_live = False
-        self._reset_trials()
-        return min(self.watts, self.start)
-      return self.watts
-    return super().update(sample, now)

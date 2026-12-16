@@ -88,23 +88,25 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: UmeYc-TDP ${{ github.ref_name }}
           body: |
-            **Steam 主界面自动节能**
+            **独立桌面功耗与游戏加载保护**
 
-            - 退出游戏后，插电和电池供电都以 60 FPS 为菜单调度目标。TDP 从 10 W 起步，在 5–20 W 内调节，实际范围受设备限制。菜单帧率可以超过 60 FPS。
-            - 菜单静止时跳过掉帧加速逻辑。启动游戏后自动恢复游戏档案，游戏中打开快捷菜单时继续使用该档案。
+            - 在「自动 / 手动」上方单独设置 Steam 主界面功耗。默认 20 W，范围 5–40 W，受设备限制。
+            - 游戏自动模式保留快速升功耗。启动后前 60 秒不低于起始功耗；连续 5 个稳定样本后每次降 1 W，至少间隔 5 秒。
+            - 确认拔电后直接切到电池起始功耗。插电时在新档案范围内保留当前功耗和插电起始值中的较高值。
 
             下载 `UmeYc-TDP.zip`，通过 Decky Loader 从 ZIP 安装或更新。
 
-            **Automatic TDP for the Steam menu**
+            **Independent desktop TDP and game launch protection**
 
-            - After you exit a game, the Steam menu targets 60 FPS on both battery and AC power. TDP starts at 10 W and adjusts within 5–20 W, subject to device limits. Menu FPS can exceed 60.
-            - Static menus skip the rapid recovery boost. Launching a game restores its profile, which stays active when you open the Quick Access menu in a game.
+            - Set a fixed Steam menu TDP above the Automatic and Manual tabs. The default is 20 W, adjustable from 5 to 40 W subject to device limits.
+            - Automatic mode still raises power quickly. It protects the starting TDP for 60 seconds after launch and reduces power by 1 W after five stable samples, at most once every five seconds.
+            - Unplugging applies the battery starting TDP immediately. Plugging in keeps the higher of the current and AC starting values within profile limits.
 
             Install or update `UmeYc-TDP.zip` through Decky Loader.
 
             [中文](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md) · [English](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.en.md) · [Upstream SimpleDeckyTDP](https://github.com/aarron-lee/SimpleDeckyTDP)
           fail_on_unmatched_files: true
-          draft: ${{ github.ref_name != 'v1.1.4' }}
+          draft: ${{ github.ref_name != 'v1.1.5' }}
           prerelease: ${{ contains(github.ref_name, '-') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

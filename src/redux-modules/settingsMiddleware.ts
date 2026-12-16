@@ -6,6 +6,7 @@ import {
   setFixedGpuFrequency,
   setGpuFrequency,
   setGpuMode,
+  updateDesktopTdp,
   updateProfileTdp,
   updateAdvancedOption,
   updateInitialLoad,
@@ -39,6 +40,7 @@ const saveSettings = (getState: () => RootState) => {
     runningAppId: state.settings.currentGameId,
     advanced: state.settings.advanced,
     enableTdpProfiles: state.settings.enableTdpProfiles,
+    desktopTdp: state.settings.desktopTdp,
   });
 };
 
@@ -64,6 +66,7 @@ export const settingsMiddleware =
       action.type === setGpuMode.type ||
       action.type === setGpuFrequency.type ||
       action.type === setFixedGpuFrequency.type ||
+      updateDesktopTdp.match(action) ||
       updateProfileTdp.match(action)
     ) {
       if (updateProfileTdp.match(action) && (

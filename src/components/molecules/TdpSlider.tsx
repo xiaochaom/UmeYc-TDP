@@ -2,7 +2,10 @@ import { useDispatch, useSelector } from "react-redux";
 import { useEffect, useId, useRef, useState } from "react";
 import { Focusable } from "@decky/ui";
 import { getAutoTdpStatus } from "../../backend/utils";
-import { activeTdpModeSelector, activeTdpProfileSelector, getCurrentTdpInfoSelector, updateProfileTdp } from "../../redux-modules/settingsSlice";
+import {
+  activeTdpModeSelector, activeTdpProfileSelector, desktopBoundsSelector, desktopTdpSelector,
+  getCurrentTdpInfoSelector, updateDesktopTdp, updateProfileTdp,
+} from "../../redux-modules/settingsSlice";
 import { AC_TDP_MAX, AUTO_AC_TDP_MAX, AUTO_BATTERY_TDP_MAX, BATTERY_TDP_MAX, MIN_PROFILE_TDP } from "../../utils/constants";
 import ErrorBoundary from "../ErrorBoundary";
 import { AutoTdpRangeSlider, type TdpRange } from "../atoms/AutoTdpRangeSlider";
@@ -79,6 +82,22 @@ export const TdpSlider = () => {
         </div>
       ))}
     </ErrorBoundary>
+  );
+};
+
+export const DesktopTdpSlider = () => {
+  const dispatch = useDispatch();
+  const value = useSelector(desktopTdpSelector);
+  const [min, max] = useSelector(desktopBoundsSelector);
+  const label = t('DESKTOP_TDP_LABEL', 'Desktop TDP (W)');
+  return (
+    <DeckyRow>
+      {min === max ? <DeckyField label={label}>{value}</DeckyField> : (
+        <DeckySlider label={label} description={t('DESKTOP_TDP_DESC', 'Steam menu when no game is running')}
+          min={min} max={max} step={1} value={value} showValue
+          onChange={(watts) => dispatch(updateDesktopTdp(watts))} />
+      )}
+    </DeckyRow>
   );
 };
 
@@ -192,8 +211,8 @@ const AutomaticTdp = () => {
       </>}
       <DeckyRow>
         <DeckyField label={t('AUTO_TDP_STATUS', 'Automatic TDP status')} description={
-          status?.appId === "default" && status.watts != null
-            ? `${t('AUTO_TDP_DESKTOP', 'Steam menu · Target 60 FPS')} · ${status.fps ?? '—'} FPS`
+          status?.appId === "default"
+            ? t('AUTO_TDP_DESKTOP', 'Steam menu · Fixed desktop TDP')
             : status?.fps != null ? `Gamescope · ${status.fps} FPS` : t('AUTO_TDP_WAITING', 'Waiting for game frames from Gamescope')
         }>
           {status?.watts == null ? "—" : `${status.watts} W`}

@@ -157,12 +157,14 @@ export const saveTdpProfiles = ({
   runningAppId,
   advanced,
   enableTdpProfiles,
+  desktopTdp,
 }: {
   tdpProfiles: Record<string, unknown>;
   currentGameId: string;
   runningAppId: string;
   advanced: Record<string, unknown>;
   enableTdpProfiles: boolean;
+  desktopTdp: number;
 }) => {
   if (IS_DESKTOP) {
     return call(ServerAPIMethods.SAVE_TDP, {
@@ -171,9 +173,10 @@ export const saveTdpProfiles = ({
       runningAppId,
       advanced,
       enableTdpProfiles,
+      desktopTdp,
     });
   }
-  return call(ServerAPIMethods.SAVE_TDP, tdpProfiles, currentGameId, advanced, enableTdpProfiles, runningAppId);
+  return call(ServerAPIMethods.SAVE_TDP, tdpProfiles, currentGameId, advanced, enableTdpProfiles, runningAppId, desktopTdp);
 };
 
 export const getAutoTdpStatus = callable<[], { watts: number | null; sampling: boolean; fps: number | null; appId: string }>("get_auto_tdp_status");
